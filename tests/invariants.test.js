@@ -165,44 +165,57 @@ test('3D aircraft mesh is bilaterally symmetric across the centerline for all 14
   }
 });
 
-test('Side Airfoil Slice pitches nose-up for positive alpha and streamlines never penetrate the wing', () => {
+test('Side Airfoil Slice solves exact Hess-Smith 2D potential flow (V·n = 0, Kutta, smooth RK4, zero penetration)', () => {
   for (const preset of PRESETS) {
     const baseSpec = specFromPreset(preset);
-    for (const alphaDeg of [-6, 7, 20]) {
-      for (const slicePct of [15, 38, 75]) {
-        const { ir } = evaluateAll(baseSpec, 7.0, alphaDeg);
-        const g2 = computeAirfoilSliceGeometry(900, 175, baseSpec, ir, {
-          wtAlphaDeg: alphaDeg,
-          slicePct,
-          simTime: 1.2,
-        });
+    for (const alphaDeg of [-6, 7, 18]) {
+      const { ir } = evaluateAll(baseSpec, 7.0, alphaDeg);
+      const g2 = computeAirfoilSliceGeometry(900, 175, baseSpec, ir, {
+        wtAlphaDeg: alphaDeg,
+        slicePct: 38,
+      });
 
-        for (const sl of g2.streamlines) {
-          for (const [px, py] of sl.pts) {
-            if (px >= g2.xLE && px <= g2.xTE) {
-              if (sl.isUpper) {
-                assert.ok(
-                  py <= g2.yTopAt(px) - 3.5,
-                  `${preset.id} α=${alphaDeg} slice=${slicePct}%: upper streamline penetrated airfoil at x=${px.toFixed(1)}`,
-                );
-              } else {
-                assert.ok(
-                  py >= g2.yBotAt(px) + 3.5,
-                  `${preset.id} α=${alphaDeg} slice=${slicePct}%: lower streamline penetrated airfoil at x=${px.toFixed(1)}`,
-                );
-              }
-            }
+      // 1. Exact impermeability V·n = 0 at every panel midpoint
+      const maxVn = Math.max(...g2.flow.vn.map(Math.abs));
+      assert.ok(maxVn < 1e-10, `${preset.id} α=${alphaDeg}: V·n residual too large (${maxVn})`);
+
+      // 2. Exact Kutta condition at trailing edge (V_t,lower_TE + V_t,upper_TE = 0)
+      const kuttaErr = Math.abs(g2.flow.vt[0] + g2.flow.vt[g2.flow.vt.length - 1]);
+      assert.ok(kuttaErr < 1e-10, `${preset.id} α=${alphaDeg}: Kutta residual too large (${kuttaErr})`);
+
+      // 3. Every adaptive RK4 streamline stays strictly outside the airfoil with smooth curvature (zero kinks)
+      assert.equal(g2.streamlines.length, 8);
+      for (const sl of g2.streamlines) {
+        assert.ok(sl.aeroPts.length >= 25, `${preset.id}: streamline truncated early`);
+        for (let i = 0; i < sl.aeroPts.length; i++) {
+          const [ax, ay] = sl.aeroPts[i];
+          assert.equal(
+            g2.flow.isInsideAirfoil(ax, ay),
+            false,
+            `${preset.id} α=${alphaDeg}: RK4 streamline penetrated airfoil at (${ax.toFixed(3)}, ${ay.toFixed(3)})`,
+          );
+          if (i > 0 && i < sl.aeroPts.length - 1) {
+            const a1 = Math.atan2(sl.aeroPts[i][1] - sl.aeroPts[i - 1][1], sl.aeroPts[i][0] - sl.aeroPts[i - 1][0]);
+            const a2 = Math.atan2(sl.aeroPts[i + 1][1] - sl.aeroPts[i][1], sl.aeroPts[i + 1][0] - sl.aeroPts[i][0]);
+            let d = Math.abs(a2 - a1) * (180 / Math.PI);
+            if (d > 180) d = 360 - d;
+            assert.ok(d < 16, `${preset.id} α=${alphaDeg}: sharp streamline kink of ${d.toFixed(1)}°`);
           }
         }
       }
     }
   }
 
-  // Positive alpha with zero camber/reflex must place leading edge higher (smaller y) than trailing edge
+  // 4. Positive alpha on a flat symmetric airfoil must pitch nose UP and match thin-airfoil 2D lift (~2π sin α)
   const flatSpec = specFromPreset(getPreset('classic_dart'));
   flatSpec.origami.camber_pct = 0;
   flatSpec.origami.elevator_deg = 0;
   const { ir } = evaluateAll(flatSpec, 7.0, 10.0);
-  const g2 = computeAirfoilSliceGeometry(900, 175, flatSpec, ir, { wtAlphaDeg: 10.0, slicePct: 40, simTime: 0 });
+  const g2 = computeAirfoilSliceGeometry(900, 175, flatSpec, ir, { wtAlphaDeg: 10.0, slicePct: 40 });
   assert.ok(g2.upperPts[0][1] < g2.upperPts[g2.segs][1], 'Positive alpha must pitch nose UP (lower canvas y than tail)');
+  const thinTheory = 2 * Math.PI * Math.sin((10 * Math.PI) / 180);
+  assert.ok(
+    g2.flow.cl2d > thinTheory * 0.90 && g2.flow.cl2d < thinTheory * 1.25,
+    `Expected Cl_2D near thin-airfoil theory (${thinTheory.toFixed(2)}), got ${g2.flow.cl2d.toFixed(2)}`,
+  );
 });

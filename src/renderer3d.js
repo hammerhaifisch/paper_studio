@@ -4,8 +4,8 @@
  * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-7';
-import { DEG } from './config.js?v=20261225-7';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-8';
+import { DEG } from './config.js?v=20261225-8';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -512,8 +512,8 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
         let prev = null;
         const pts = [];
         const vSpeeds = [];
-        for (let s = 0; s <= 32; s++) {
-          const u = s / 32;
+        for (let s = 0; s <= 48; s++) {
+          const u = s / 48;
           const gx = -0.35 * len + u * (1.78 * len);
           let gy = yf * hs;
           let gz = zBase + zDihedLoc;
@@ -544,13 +544,22 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           const aft = Math.max(0, (gx - xLeLoc) / len);
           gz -= aft * (Math.sin(Math.max(-0.1, alphaR)) * 0.048 + inducedSlope * 0.14);
 
-          // Enforce non-penetration over the wing chord & dorsal spine so streamlines never pass through the airframe
-          if (!isTip && uWing > -0.05 && uWing < 1.05) {
+          // C-infinity smooth wing & dorsal-spine clearance envelope (no sharp kinks)
+          if (!isTip && uWing > -0.25 && uWing < 1.25) {
             const uCl = clamp(uWing, 0, 1);
+            const envW = Math.exp(-Math.pow(Math.max(0, -uWing, uWing - 1) / 0.14, 2));
             const zWing = zDihedLoc + 4.0 * g.wingCam * chordLoc * uCl * (1 - uCl) + (uCl > 0.78 ? (uCl - 0.78) * chordLoc * Math.sin(elevR) : 0);
             const dorsalBump = (zBase > 0 && absY < 0.25) ? 0.018 * Math.sin(uCl * Math.PI) * (1 - absY / 0.25) : 0;
-            if (zBase > 0) gz = Math.max(gz, zWing + dorsalBump + 0.008);
-            else gz = Math.min(gz, zWing - 0.007);
+            const eps = 0.0045;
+            if (zBase > 0) {
+              const lim = zWing + dorsalBump + 0.008;
+              const sm = 0.5 * (gz + lim + Math.sqrt((gz - lim) * (gz - lim) + eps * eps));
+              gz = gz * (1 - envW) + sm * envW;
+            } else {
+              const lim = zWing - 0.007;
+              const sm = 0.5 * (gz + lim - Math.sqrt((gz - lim) * (gz - lim) + eps * eps));
+              gz = gz * (1 - envW) + sm * envW;
+            }
           }
 
           if (isTip && gx > xLeLoc + 0.25 * chordLoc) {

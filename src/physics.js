@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-7';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-7';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-7';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-8';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-8';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-8';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (VLM linear lift + Polhamus
