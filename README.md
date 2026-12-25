@@ -1,13 +1,58 @@
 # Paper Studio
 
-**Paper Studio** is a 100% browser-based 3D paper aircraft aerodynamics simulator, interactive wing sculptor, 6-chamber flight test bench, and origami folding guide.
+**Paper Studio** is a browser-based 3D paper aircraft aerodynamics simulator, interactive wing sculptor, 6-chamber flight test bench, and origami folding guide.
 
 Live site: **[https://hammerhaifisch.com/](https://hammerhaifisch.com/)**
 
-## Highlights
-- **3D Wind Tunnel & Direct Sculpting:** Multi-layer folded paper solid geometry, live 3D airflow streamlines with glowing tracer chevrons & helical wingtip vortices, Lift/Drag/Weight vectors, structural bending/buckling vs. brittle cracking analysis, and screen-projected 3D control handles.
-- **Side Airfoil Slice:** Filled multi-layer cross-section polygon with incoming `V∞` flow, animated Bernoulli tracer beads, upper-surface pressure suction arrows, and section Lift (`L'`) & Drag (`D'`) vectors.
-- **6 Live 3D Test Chambers:** Calm Glide, Headwind, Tailwind, Crosswind & Gust, Launch & Turn, and 16× Monte Carlo Build Tolerance — all simulating 6-DOF flight dynamics with honest simulation error bounds and deterministic Flight Coach fixes.
-- **Origami Blueprint:** Step-by-step Before → After Yoshizawa–Randlett folding illustrations alongside a live Master Crease Map.
-- **10 Aircraft Presets:** Classic Dart, Nakamura Lock, Suzanne Distance Glider, Sky King Floater, Canard Dart, Concorde Ogival Delta, F-22 Raptor, **F-117 Nighthawk** (unaugmented FBW pitch-unstable, valid origami), **B-2 Spirit** (unaugmented FBW tailless yaw-unstable, valid origami), and Balsa T-Tail Sailplane (brittle cracking demo).
-- **Mobile & iPhone Ready:** Automatic WebGL2 → WebGL1 → HTML5 2D Canvas 3D fallback, touch-friendly controls, zero external CDN dependencies, and Light/Dark themes.
+## Features
+
+- **3D Wind Tunnel & Direct Sculpting:** Multi-layer folded paper solid geometry rendered with Lift ΔCp surface loading, red structural stress contour isolines (Marching Squares), elastic bending/buckling vs. brittle cracking, speed-mapped 3D streamlines and wingtip vortices, Lift/Drag/Weight force vectors, and hover-solidified 3D sculpt handles.
+- **Side Airfoil Slice:** Dedicated full-width cross-section panel beneath the 3D Wind Tunnel displaying the multi-layer stepped origami airfoil, incoming `V∞` flow, camber and trailing-edge reflex wake deflection, surface suction arrows, and section Lift (`L'`) and Drag (`D'`) vectors.
+- **6 Interactive 3D Test Chambers:** Calm Glide, Headwind, Tailwind, Crosswind & Gust, Launch & Turn, and 16× Monte Carlo Build Tolerance — each independently orbitable and zoomable in 3D, with regime-aware simulation error bounds and deterministic Flight Coach fixes.
+- **Dedicated 3-Column Origami Blueprint:** Folding Steps, Master Crease Map, and Before → After Yoshizawa–Randlett illustrations whose final state matches the compiled 3D planform, backed by a 6-law geometric/physical foldability checker and deterministic `Auto-Fix for Origami` solver.
+- **10 Aircraft Presets:** Nakamura Lock, Classic Dart, Suzanne Distance Glider, Sky King Floater (60 gsm), Canard Dart, Concorde Ogival Delta, F-22 Raptor, **F-117 Nighthawk** (unaugmented FBW pitch-unstable, foldable), **B-2 Spirit** (unaugmented FBW tailless yaw-unstable, foldable), and Balsa T-Tail Sailplane (brittle cracking sandbox demo).
+- **Zero External Dependencies:** Pure native ES modules, static compiled Tailwind CSS, strict Content Security Policy, automatic WebGL2 → WebGL1 → Canvas2D 3D rendering, and Light/Dark themes.
+
+## Repository Structure
+
+```text
+.
+├── index.html          # Semantic layout, strict CSP, CSS theme tokens
+├── styles.css          # Minified static Tailwind CSS (compiled locally)
+├── CNAME               # Custom domain (hammerhaifisch.com)
+└── src/
+    ├── config.js       # Single source of truth: constants, materials, sheets, bounds, sliders, presets
+    ├── math.js         # 3D vector, quaternion, 4x4 matrix, and quad geometry helpers
+    ├── origami.js      # Foldability laws, deterministic auto-fix solver, and SVG step/planform diagrams
+    ├── physics.js      # Shared aerodynamics model, airframe compiler, 6-DOF integrator, and 6-chamber suite
+    ├── renderer3d.js   # WebGL2/WebGL1 + Canvas2D software painter, Lift/Stress isolines, airflow & force meshes
+    ├── slice2d.js      # 3D HUD overlay (force tags, sculpt handles) and dedicated Side Airfoil Slice canvas
+    └── main.js         # UI wiring, state management, orbit controllers, and render loop
+```
+
+## Local Development
+
+Serve the repository with any static HTTP server (ES modules require HTTP rather than `file://`):
+
+```bash
+python3 -m http.server 8080 --bind 127.0.0.1
+```
+
+To rebuild `styles.css` after changing Tailwind utility classes in `index.html` or `src/*.js`:
+
+```bash
+npx @tailwindcss/cli -i input.css -o styles.css --minify
+```
+
+where `input.css` contains:
+
+```css
+@import "tailwindcss";
+@source "./index.html";
+@source "./src";
+```
+
+## Future Roadmap (TODO)
+
+- Evolutionary multi-chamber auto-design optimizer (`Auto-Design` / `Refine`).
+- Printable 1:1 vector PDF crease-sheet & folding-guide export.
