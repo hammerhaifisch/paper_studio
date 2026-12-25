@@ -5,6 +5,7 @@ import { DEFAULT_SANDBOX_SPEC, getMaterial, getPreset, getSheet, PRESETS } from 
 import { evaluateAll } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
 import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays } from '../src/renderer3d.js';
+import { computeAirfoilSliceGeometry } from '../src/slice2d.js';
 
 const MOCK_PALETTE = {
   primary: '#2563eb',
@@ -116,4 +117,87 @@ test('high airspeed triggers structural buckling on 60 gsm paper and cracking on
 
   const balsa = evaluateAll(specFromPreset(getPreset('balsa_glider')), 18.0, 14.0);
   assert.equal(balsa.ir.tunnel.failureMode, 'cracked');
+});
+
+test('3D aircraft mesh is bilaterally symmetric across the centerline for all 10 presets', () => {
+  for (const preset of PRESETS) {
+    const spec = specFromPreset(preset);
+    // Boost camber & TE reflex to stress-test bilateral normal orientation
+    if (spec.mode === 'origami') {
+      spec.origami.camber_pct = 3.5;
+      spec.origami.elevator_deg = 8.0;
+    } else {
+      spec.sandbox.camber_pct = 4.5;
+      spec.sandbox.elevator_deg = 8.0;
+    }
+    const { ir } = evaluateAll(spec, 7.0, 7.0);
+    const mesh = buildVolumetricAircraftBuffers(ir, 0);
+    const t = mesh.tris;
+
+    // Collect quantized vertices (x, y, z) and check that every vertex has its mirror (x, y, -z)
+    const quant = (v) => Math.round(v * 2000); // 0.5 mm grid
+    const verts = new Set();
+    for (let i = 0; i < t.length; i += 10) {
+      verts.add(`${quant(t[i])},${quant(t[i + 1])},${quant(t[i + 2])}`);
+    }
+    let unmatched = 0;
+    for (let i = 0; i < t.length; i += 10) {
+      const mx = quant(t[i]);
+      const my = quant(t[i + 1]);
+      const mz = quant(-t[i + 2]);
+      // Allow +/-1 quantization bucket tolerance for floating-point rounding near half-grid boundaries
+      let found = false;
+      for (let dx = -1; dx <= 1 && !found; dx++) {
+        for (let dy = -1; dy <= 1 && !found; dy++) {
+          for (let dz = -1; dz <= 1 && !found; dz++) {
+            if (verts.has(`${mx + dx},${my + dy},${mz + dz}`)) found = true;
+          }
+        }
+      }
+      if (!found) unmatched++;
+    }
+    assert.equal(unmatched, 0, `${preset.id}: found ${unmatched} asymmetric vertices across centerline`);
+  }
+});
+
+test('Side Airfoil Slice pitches nose-up for positive alpha and streamlines never penetrate the wing', () => {
+  for (const preset of PRESETS) {
+    const baseSpec = specFromPreset(preset);
+    for (const alphaDeg of [-6, 7, 20]) {
+      for (const slicePct of [15, 38, 75]) {
+        const { ir } = evaluateAll(baseSpec, 7.0, alphaDeg);
+        const g2 = computeAirfoilSliceGeometry(900, 175, baseSpec, ir, {
+          wtAlphaDeg: alphaDeg,
+          slicePct,
+          simTime: 1.2,
+        });
+
+        for (const sl of g2.streamlines) {
+          for (const [px, py] of sl.pts) {
+            if (px >= g2.xLE && px <= g2.xTE) {
+              if (sl.isUpper) {
+                assert.ok(
+                  py <= g2.yTopAt(px) - 3.5,
+                  `${preset.id} α=${alphaDeg} slice=${slicePct}%: upper streamline penetrated airfoil at x=${px.toFixed(1)}`,
+                );
+              } else {
+                assert.ok(
+                  py >= g2.yBotAt(px) + 3.5,
+                  `${preset.id} α=${alphaDeg} slice=${slicePct}%: lower streamline penetrated airfoil at x=${px.toFixed(1)}`,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Positive alpha with zero camber/reflex must place leading edge higher (smaller y) than trailing edge
+  const flatSpec = specFromPreset(getPreset('classic_dart'));
+  flatSpec.origami.camber_pct = 0;
+  flatSpec.origami.elevator_deg = 0;
+  const { ir } = evaluateAll(flatSpec, 7.0, 10.0);
+  const g2 = computeAirfoilSliceGeometry(900, 175, flatSpec, ir, { wtAlphaDeg: 10.0, slicePct: 40, simTime: 0 });
+  assert.ok(g2.upperPts[0][1] < g2.upperPts[g2.segs][1], 'Positive alpha must pitch nose UP (lower canvas y than tail)');
 });

@@ -217,12 +217,24 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
       z1 = y1 * Math.tan(dihedR); z2 = y2 * Math.tan(dihedR);
       const noseBlockEnd = clamp(xLe0 + length * (0.24 + 0.22 * effNose), length * 0.18, length * 0.56);
       const noseHalfW = halfSpan * 0.26;
+      const noseLeOutX = Math.min(xLe0 + noseHalfW * Math.tan(sweepR), length * 0.60);
+      const noseTeOutX = Math.max(noseLeOutX + 0.016, noseBlockEnd * 0.90);
+      const rootChord = Math.max(0.02, xTe0 - xLe0);
+      const noseOutTeWing = xTe0 + (noseHalfW / Math.max(1e-4, y1)) * (xTe1 - xTe0);
+      const outChord = Math.max(0.02, noseOutTeWing - noseLeOutX);
+      const uInEnd = clamp((noseBlockEnd - xLe0) / rootChord, 0, 1);
+      const uOutEnd = clamp((noseTeOutX - noseLeOutX) / outChord, 0, 1);
+      const camInEnd = 4.0 * wingCam * rootChord * uInEnd * (1 - uInEnd);
+      const camOutEnd = 4.0 * wingCam * outChord * uOutEnd * (1 - uOutEnd);
+      const noseOutZ = noseHalfW * Math.tan(dihedR);
       for (const side of [1, -1]) {
         quads.push({
-          role: 'nose_fold', le_in: [0, side * 0.001, 0.0014], te_in: [noseBlockEnd, side * 0.001, 0.0006],
-          le_out: [xLe0 + noseHalfW * Math.tan(sweepR) * 0.65, side * noseHalfW, noseHalfW * Math.tan(dihedR) + 0.0009],
-          te_out: [noseBlockEnd * 0.92, side * noseHalfW, noseHalfW * Math.tan(dihedR) + 0.0004],
-          layers: noseLayers, camber: wingCam * 0.4, elevRad: 0, span0: 0, span1: 0.26, side,
+          role: 'nose_fold',
+          le_in: [0, side * y0, 0.0005],
+          te_in: [noseBlockEnd, side * y0, camInEnd + 0.0005],
+          le_out: [noseLeOutX, side * noseHalfW, noseOutZ + 0.0004],
+          te_out: [noseTeOutX, side * noseHalfW, noseOutZ + camOutEnd + 0.0004],
+          layers: noseLayers, camber: wingCam * 0.35, elevRad: 0, span0: 0, span1: 0.26, side,
         });
         quads.push({ role: 'wing', le_in: [xLe0, side * y0, 0], te_in: [xTe0, side * y0, 0], le_out: [xLe1, side * y1, z1], te_out: [xTe1, side * y1, z1], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.02, span1: 0.48, side });
         quads.push({ role: 'wing', le_in: [xLe1, side * y1, z1], te_in: [xTe1, side * y1, z1], le_out: [xLe2, side * y2, z2], te_out: [xTe2, side * y2, z2], layers: outerL, camber: wingCam * 0.75, elevRad: elevDeg * DEG * 0.85, span0: 0.48, span1: 1.0, side });

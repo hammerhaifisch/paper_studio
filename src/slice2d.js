@@ -156,6 +156,205 @@ export function drawHudOverlay(hud, ir, pal, {
 
 let lastSliceMetaTxt = '';
 
+function samplePolylineY(pts, px) {
+  if (px <= pts[0][0]) return pts[0][1];
+  const last = pts.length - 1;
+  if (px >= pts[last][0]) return pts[last][1];
+  for (let i = 0; i < last; i++) {
+    const x0 = pts[i][0], x1 = pts[i + 1][0];
+    if ((px >= x0 && px <= x1) || (px >= x1 && px <= x0)) {
+      const span = x1 - x0;
+      const t = Math.abs(span) < 1e-6 ? 0 : (px - x0) / span;
+      return pts[i][1] + t * (pts[i + 1][1] - pts[i][1]);
+    }
+  }
+  return pts[last][1];
+}
+
+function flowSpeedCss(vNorm, alpha) {
+  const t = clamp((vNorm - 0.78) / 0.62, 0, 1);
+  const r = Math.round((0.36 - 0.20 * t) * 255);
+  const g = Math.round((0.50 + 0.36 * t) * 255);
+  const b = Math.round((0.74 + 0.20 * t) * 255);
+  return `rgba(${r},${g},${b},${alpha.toFixed(2)})`;
+}
+
+/**
+ * Pure geometry & body-fitted streamline solver for the Side Airfoil Slice panel.
+ * Guarantees exact nose-up pitch convention for positive alpha (horizontal freestream V∞ ->)
+ * and strict non-penetration around the airfoil + optional ventral keel polygon.
+ */
+export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct, simTime }) {
+  const compact = w < 440;
+  const cx = w * 0.48;
+  const cy = h * 0.54;
+  const chLen = clamp(w * (compact ? 0.44 : 0.36), 125, 290);
+  const aR = clamp(wtAlphaDeg, -12, 28) * DEG;
+  const cam = ir.geom.wingCam;
+  const elevR = ir.geom.elevDeg * DEG;
+  const inducedDown = clamp(ir.tunnel.cl / Math.max(0.8, ir.mass.ar * ir.derivs.oswaldE), -0.35, 1.2);
+  const layersAt = slicePct < 30 ? Math.round(ir.mass.noseLayers) : slicePct < 55 ? Math.round(ir.mass.wingLayers) : 1;
+  const keelRatio = (spec.mode === 'origami' && slicePct <= 30) ? clamp(ir.geom.keelH / 0.032, 0, 1) * (1 - slicePct / 34) : 0;
+  const stepU = clamp(ir.geom.effNoseRatio * 0.95, 0.20, 0.62);
+
+  // Positive alpha pitches the nose (lx < 0) UP (-y on canvas) and trailing edge (lx > 0) DOWN (+y)
+  const cosA = Math.cos(aR);
+  const sinA = Math.sin(aR);
+  const rotPt = (lx, ly) => [
+    cx + lx * cosA - ly * sinA,
+    cy + lx * sinA + ly * cosA,
+  ];
+
+  const segs = 28;
+  const upperPts = [];
+  const lowerPts = [];
+  const baseHalf = (spec.mode === 'sandbox' ? 6.8 : clamp(2.4 + layersAt * 0.85, 2.8, 7.0)) * (compact ? 0.85 : 1.0);
+
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const lx = -chLen * 0.5 + u * chLen;
+    const midY = -4.2 * cam * chLen * u * (1 - u) - (u > 0.74 ? (u - 0.74) * chLen * Math.sin(elevR) * 1.25 : 0);
+    const halfT = spec.mode === 'sandbox'
+      ? baseHalf * (2.6 * Math.sqrt(Math.max(0.002, u)) - 1.26 * u - 1.15 * u * u)
+      : (u < 0.05 ? baseHalf * (0.45 + 11 * u) : u < stepU ? baseHalf : baseHalf * (0.44 + 0.56 * Math.max(0, 1 - (u - stepU) * 5.0)));
+    upperPts.push(rotPt(lx, midY - Math.max(1.5, halfT)));
+    lowerPts.push(rotPt(lx, midY + Math.max(1.5, halfT * 0.75)));
+  }
+
+  let keelPts = null;
+  if (keelRatio > 0.08) {
+    const kDepthPx = keelRatio * (compact ? 15 : 22);
+    keelPts = [
+      rotPt(-chLen * 0.42, baseHalf * 0.6),
+      rotPt(chLen * 0.48, baseHalf * 0.6),
+      rotPt(chLen * 0.48, baseHalf * 0.6 + kDepthPx),
+      rotPt(-chLen * 0.22, baseHalf * 0.6 + kDepthPx * 0.35),
+    ];
+  }
+
+  const xLE = Math.min(upperPts[0][0], lowerPts[0][0]);
+  const xTE = Math.max(upperPts[segs][0], lowerPts[segs][0]);
+  const yLE = 0.5 * (upperPts[0][1] + lowerPts[0][1]);
+  const yTE = 0.5 * (upperPts[segs][1] + lowerPts[segs][1]);
+
+  const yTopAt = (px) => Math.min(samplePolylineY(upperPts, px), samplePolylineY(lowerPts, px));
+  const yBotAt = (px) => {
+    let yb = Math.max(samplePolylineY(upperPts, px), samplePolylineY(lowerPts, px));
+    if (keelPts) {
+      // Bottom edge of ventral keel spans keelPts[3] -> keelPts[2] (and front ramp keelPts[0] -> keelPts[3])
+      const kMinX = Math.min(keelPts[0][0], keelPts[3][0]);
+      const kMaxX = Math.max(keelPts[1][0], keelPts[2][0]);
+      if (px >= kMinX && px <= kMaxX) {
+        const kBot = px < keelPts[3][0]
+          ? samplePolylineY([keelPts[0], keelPts[3]], px)
+          : samplePolylineY([keelPts[3], keelPts[2]], px);
+        yb = Math.max(yb, kBot);
+      }
+    }
+    return yb;
+  };
+
+  // Kutta trailing-edge exit slope computed from the actual rotated + reflexed trailing edge
+  const tePrevX = 0.5 * (upperPts[segs - 3][0] + lowerPts[segs - 3][0]);
+  const tePrevY = 0.5 * (upperPts[segs - 3][1] + lowerPts[segs - 3][1]);
+  const teSlope = clamp((yTE - tePrevY) / Math.max(4, xTE - tePrevX), -0.55, 0.55);
+  const farWakeSlope = clamp(Math.sin(aR) * 0.16 + inducedDown * 0.18 - Math.sin(elevR) * 0.14, -0.22, 0.32);
+  const upwashPx = clamp(ir.tunnel.cl * 9 + Math.sin(aR) * 12, -12, 18);
+
+  const wakeCenterY = (px) => {
+    const dx = Math.max(0, px - xTE);
+    const L = chLen * 0.60;
+    // Integrate slope smoothly transitioning from Kutta teSlope at xTE to farWakeSlope downstream
+    return yTE + farWakeSlope * dx + (teSlope - farWakeSlope) * L * (1 - Math.exp(-dx / L));
+  };
+
+  const divUpY = (px) => {
+    const dx = Math.max(0, xLE - px);
+    return yLE + upwashPx * (1 - Math.exp(-dx / (chLen * 0.55)));
+  };
+
+  // Continuous upper and lower body-wrapping reference envelopes across the full tunnel width
+  const coreTopY = (px) => {
+    if (px < xLE) return divUpY(px) + (upperPts[0][1] - yLE) * Math.exp(-(xLE - px) / (chLen * 0.22));
+    if (px <= xTE) return yTopAt(px);
+    return wakeCenterY(px) + (upperPts[segs][1] - yTE) * Math.exp(-(px - xTE) / (chLen * 0.24));
+  };
+  const coreBotY = (px) => {
+    if (px < xLE) return divUpY(px) + (lowerPts[0][1] - yLE) * Math.exp(-(xLE - px) / (chLen * 0.22));
+    if (px <= xTE) return yBotAt(px);
+    return wakeCenterY(px) + (lowerPts[segs][1] - yTE) * Math.exp(-(px - xTE) / (chLen * 0.24));
+  };
+
+  const rowStep = compact ? 13 : 16;
+  const xStart = compact ? 42 : 56;
+  const xSpan = Math.max(80, w - xStart - 16);
+  const nPts = 56;
+  const liftDrive = clamp(ir.tunnel.cl, -0.4, 1.5);
+  const upperBandOffsets = [0.55, 1.45, 2.40, 3.35];
+  const lowerBandOffsets = [0.55, 1.45, 2.40, 3.35];
+
+  const buildSide = (offsets, isUpper) => {
+    const lines = [];
+    for (let bi = 0; bi < offsets.length; bi++) {
+      const d = offsets[bi];
+      const bodyDecay = Math.exp(-0.34 * (d - 0.55));
+      const pts = [];
+      const speeds = [];
+      for (let i = 0; i <= nPts; i++) {
+        const u = i / nPts;
+        const px = xStart + u * xSpan;
+        const dxNorm = (px - cx) / (chLen * 0.52);
+        const overBell = Math.exp(-dxNorm * dxNorm);
+        const vNorm = isUpper
+          ? clamp(1.0 + (0.24 * liftDrive + cam * 3.8) * overBell * bodyDecay, 0.80, 1.42)
+          : clamp(1.0 - (0.14 * Math.max(0, liftDrive) + 0.05) * overBell * bodyDecay, 0.76, 1.15);
+
+        // Bernoulli continuity: faster upper flow narrows streamtubes; slower lower flow widens slightly
+        const spacingMul = isUpper
+          ? (1 - 0.16 * clamp(liftDrive, 0, 1.3) * overBell)
+          : (1 + 0.08 * clamp(liftDrive, 0, 1.3) * overBell);
+        const gapFromCore = (isUpper ? -1 : 1) * (3.5 + (d - 0.55) * rowStep * spacingMul + 0.25 * rowStep * spacingMul);
+
+        // Blend inner body-following path with flatter far-field tunnel flow
+        const coreY = isUpper ? coreTopY(px) : coreBotY(px);
+        const farY = (px < xLE ? divUpY(px) : px <= xTE ? cy : wakeCenterY(px)) + (isUpper ? -1 : 1) * d * rowStep;
+        let py = coreY * bodyDecay + farY * (1 - bodyDecay) + gapFromCore * bodyDecay;
+
+        // Gentle post-stall vortex ripple behind upper mid-chord when |alpha| > 19 deg
+        if (isUpper && Math.abs(wtAlphaDeg) > 19 && px > cx && px < xTE + chLen * 0.9) {
+          const wStall = Math.exp(-Math.max(0, px - xTE) / (chLen * 0.55));
+          py += Math.sin((px - cx) * 0.12 - simTime * 5.5) * 3.2 * wStall * bodyDecay;
+        }
+
+        // Strict non-penetration & monotonic non-crossing invariants
+        if (px >= xLE - 2 && px <= xTE + 2) {
+          const pxCl = clamp(px, xLE, xTE);
+          const minBodyGap = 4.0 + bi * 5.5;
+          if (isUpper) py = Math.min(py, yTopAt(pxCl) - minBodyGap);
+          else py = Math.max(py, yBotAt(pxCl) + minBodyGap);
+        }
+        if (bi > 0) {
+          const prevY = lines[bi - 1].pts[i][1];
+          const minSep = compact ? 6.5 : 8.0;
+          if (isUpper) py = Math.min(py, prevY - minSep);
+          else py = Math.max(py, prevY + minSep);
+        }
+
+        pts.push([px, py]);
+        speeds.push(vNorm);
+      }
+      lines.push({ isUpper, band: bi, pts, speeds });
+    }
+    return lines;
+  };
+
+  const streamlines = [...buildSide(upperBandOffsets, true), ...buildSide(lowerBandOffsets, false)];
+  return {
+    compact, cx, cy, chLen, aR, elevR, layersAt, keelRatio, stepU, segs,
+    upperPts, lowerPts, keelPts, xLE, xTE, yTopAt, yBotAt, rotPt, streamlines,
+  };
+}
+
 /**
  * Draw the dedicated wide Side Airfoil Cross-Section panel beneath the 3D Wind Tunnel.
  */
@@ -174,7 +373,9 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     cvs.height = Math.floor(h * dpr);
   }
 
-  const layersAt = slicePct < 30 ? Math.round(ir.mass.noseLayers) : slicePct < 55 ? Math.round(ir.mass.wingLayers) : 1;
+  const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct, simTime });
+  const { compact, cy, chLen, aR, elevR, layersAt, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines } = g2;
+
   const teStr = `${ir.geom.elevDeg >= 0 ? '+' : ''}${ir.geom.elevDeg.toFixed(1)}°`;
   const metaTxt = w < 460
     ? `${slicePct}% · ${layersAt}× · α ${wtAlphaDeg.toFixed(0)}° · TE ${teStr} · Cl ${ir.tunnel.cl.toFixed(2)}`
@@ -201,115 +402,72 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
   }
 
-  const compact = w < 440;
-  const cx = w * 0.48;
-  const cy = h * 0.56;
-  const chLen = clamp(w * (compact ? 0.46 : 0.38), 130, 310);
-  const aR = wtAlphaDeg * DEG;
-  const cam = ir.geom.wingCam;
-  const elevR = ir.geom.elevDeg * DEG;
-  const inducedDown = clamp(ir.tunnel.cl / Math.max(0.8, ir.mass.ar * ir.derivs.oswaldE), -0.35, 1.2);
-  const keelRatio = (spec.mode === 'origami' && slicePct <= 30) ? clamp(ir.geom.keelH / 0.032, 0, 1) * (1 - slicePct / 34) : 0;
-  const stepU = clamp(ir.geom.effNoseRatio * 0.95, 0.20, 0.62);
-
-  // Incoming freestream arrows at angle of attack
+  // Horizontal incoming freestream arrows V∞ (airfoil pitches by alpha against horizontal flow)
   const inX = 14;
   const dyList = compact ? [-24, 0, 24] : [-32, 0, 32];
   for (const dy of dyList) {
-    drawArrow2D(ctx, inX, cy + dy + Math.sin(aR) * 14, inX + (compact ? 22 : 34), cy + dy - Math.sin(aR) * 14, pal.flowAccent, 1.4, 4.8);
+    drawArrow2D(ctx, inX, cy + dy, inX + (compact ? 22 : 34), cy + dy, pal.flowAccent, 1.4, 4.8);
   }
   ctx.fillStyle = pal.flowAccent;
   ctx.font = '600 12px monospace';
   ctx.fillText('V∞', inX + 2, cy - (compact ? 32 : 42));
 
-  // Full-width streamlines and slim directional flow darts
-  const rowStep = compact ? 14 : 17;
-  const xStart = compact ? 42 : 56;
-  const xSpan = Math.max(80, w - xStart - 16);
-  const sampleStreamY = (k, u) => {
-    const px = xStart + u * xSpan;
-    const dx = (px - cx) / (chLen * 0.54);
-    const prox = Math.exp(-Math.abs(k) * 0.22);
-    const effLiftDrive = Math.max(-0.5, ir.tunnel.cl);
-    const upBump = Math.exp(-dx * dx) * (k <= 0 ? -(11 + cam * 250 + effLiftDrive * 12) : (4.5 + effLiftDrive * 5.8));
-    const stepBump = (k <= 0 && spec.mode === 'origami') ? -Math.exp(-Math.pow((dx + 0.35) / 0.45, 2)) * Math.min(6, layersAt * 0.85) : 0;
-    const keelBump = (k > 0 && keelRatio > 0.05) ? Math.exp(-Math.pow((dx - 0.05) / 0.72, 2)) * keelRatio * (compact ? 14 : 20) : 0;
-    const teDist = dx - 0.35;
-    const teEnvelope = teDist > -0.35 ? 1 / (1 + Math.exp(-(teDist + 0.05) * 4.2)) : 0;
-    const reflexWake = -Math.sin(elevR) * teEnvelope * (compact ? 24 : 36) * (1 + Math.max(0, Math.min(1.6, teDist)) * 0.42);
-    const downwash = dx > 0.20 ? Math.min(1.8, dx - 0.20) * (Math.sin(aR) * 15 + inducedDown * (compact ? 12 : 18)) : 0;
-    const stallWave = (Math.abs(wtAlphaDeg) > 19 && dx > 0.42 && k <= 0) ? Math.sin(dx * 9 - simTime * 6) * 3.8 : 0;
-    return [px, cy + k * rowStep + (upBump + stepBump + keelBump + reflexWake) * prox + downwash + stallWave];
-  };
-
+  // Speed-mapped non-penetrating streamlines and slim directional flow darts
   const numDarts = compact ? 3 : 4;
   const sliceFlowRate = 0.040 + wtSpeed * 0.018;
-  for (let k = -3; k <= 3; k++) {
-    ctx.beginPath();
-    const nPts = 48;
-    for (let i = 0; i <= nPts; i++) {
-      const [px, py] = sampleStreamY(k, i / nPts);
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.strokeStyle = k <= 0 ? pal.flowAccent : pal.muted;
-    ctx.globalAlpha = k <= 0 ? 0.34 : 0.20;
+  for (let li = 0; li < streamlines.length; li++) {
+    const sl = streamlines[li];
+    const pts = sl.pts;
+    const speeds = sl.speeds;
+    const lineAlpha = sl.isUpper ? 0.36 : 0.24;
     ctx.lineWidth = 1.05;
-    ctx.stroke();
+    for (let i = 0; i < pts.length - 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(pts[i][0], pts[i][1]);
+      ctx.lineTo(pts[i + 1][0], pts[i + 1][1]);
+      ctx.strokeStyle = flowSpeedCss(0.5 * (speeds[i] + speeds[i + 1]), lineAlpha);
+      ctx.stroke();
+    }
 
-    const speedMult = k <= 0 ? (1.08 + clamp(ir.tunnel.cl, 0, 1.2) * 0.20) : 0.90;
+    const speedMult = sl.isUpper ? (1.06 + clamp(ir.tunnel.cl, 0, 1.2) * 0.18) : 0.92;
     for (let b = 0; b < numDarts; b++) {
-      const uDart = (simTime * sliceFlowRate * speedMult + b / numDarts + (k + 3) * 0.11) % 1;
-      const [bxPt, byPt] = sampleStreamY(k, uDart);
-      const [bxPrev, byPrev] = sampleStreamY(k, Math.max(0, uDart - 0.016));
-      const ang = Math.atan2(byPt - byPrev, bxPt - bxPrev);
+      const uDart = (simTime * sliceFlowRate * speedMult + b / numDarts + li * 0.11) % 1;
+      const fIdx = uDart * (pts.length - 2);
+      const i0 = Math.floor(fIdx);
+      const frac = fIdx - i0;
+      const p0 = pts[i0], p1 = pts[i0 + 1];
+      const bxPt = p0[0] + (p1[0] - p0[0]) * frac;
+      const byPt = p0[1] + (p1[1] - p0[1]) * frac;
+      const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+      const vLoc = speeds[i0] + (speeds[i0 + 1] - speeds[i0]) * frac;
+
       ctx.save();
       ctx.translate(bxPt, byPt);
       ctx.rotate(ang);
       ctx.beginPath();
-      ctx.moveTo(4.2, 0);
-      ctx.lineTo(-3.2, -1.7);
-      ctx.lineTo(-3.2, 1.7);
+      ctx.moveTo(4.0, 0);
+      ctx.lineTo(-3.0, -1.6);
+      ctx.lineTo(-3.0, 1.6);
       ctx.closePath();
-      ctx.fillStyle = k <= 0 ? pal.flowAccent : pal.muted;
-      ctx.globalAlpha = k <= 0 ? 0.62 : 0.36;
+      ctx.fillStyle = flowSpeedCss(vLoc, sl.isUpper ? 0.64 : 0.44);
       ctx.fill();
       ctx.restore();
     }
   }
-  ctx.globalAlpha = 1;
 
-  // Multi-layer filled airfoil polygon rotated by pitch angle alpha
-  const segs = 28;
-  const upperPts = [], lowerPts = [];
-  const baseHalf = (spec.mode === 'sandbox' ? 8.2 : clamp(3.2 + layersAt * 1.5, 3.6, 10.6)) * (compact ? 0.85 : 1.0);
-  const rotPt = (lx, ly) => [
-    cx + lx * Math.cos(-aR) - ly * Math.sin(-aR),
-    cy + lx * Math.sin(-aR) + ly * Math.cos(-aR),
-  ];
-
-  if (keelRatio > 0.08) {
-    const kDepthPx = keelRatio * (compact ? 16 : 24);
-    const k0 = rotPt(-chLen * 0.42, baseHalf * 0.6);
-    const k1 = rotPt(chLen * 0.48, baseHalf * 0.6);
-    const k2 = rotPt(chLen * 0.48, baseHalf * 0.6 + kDepthPx);
-    const k3 = rotPt(-chLen * 0.22, baseHalf * 0.6 + kDepthPx * 0.35);
+  // Ventral keel profile (when slice is near the centerline)
+  if (keelPts) {
     ctx.beginPath();
-    ctx.moveTo(k0[0], k0[1]); ctx.lineTo(k1[0], k1[1]); ctx.lineTo(k2[0], k2[1]); ctx.lineTo(k3[0], k3[1]); ctx.closePath();
+    ctx.moveTo(keelPts[0][0], keelPts[0][1]);
+    ctx.lineTo(keelPts[1][0], keelPts[1][1]);
+    ctx.lineTo(keelPts[2][0], keelPts[2][1]);
+    ctx.lineTo(keelPts[3][0], keelPts[3][1]);
+    ctx.closePath();
     ctx.fillStyle = pal.muted; ctx.globalAlpha = 0.24; ctx.fill(); ctx.globalAlpha = 1;
     ctx.strokeStyle = pal.muted; ctx.lineWidth = 1.1; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
   }
 
-  for (let i = 0; i <= segs; i++) {
-    const u = i / segs;
-    const lx = -chLen * 0.5 + u * chLen;
-    const midY = -4.2 * cam * chLen * u * (1 - u) - (u > 0.74 ? (u - 0.74) * chLen * Math.sin(elevR) * 1.25 : 0);
-    const halfT = spec.mode === 'sandbox'
-      ? baseHalf * (2.6 * Math.sqrt(Math.max(0.002, u)) - 1.26 * u - 1.15 * u * u)
-      : (u < 0.05 ? baseHalf * (0.45 + 11 * u) : u < stepU ? baseHalf : baseHalf * (0.42 + 0.58 * Math.max(0, 1 - (u - stepU) * 5.0)));
-    upperPts.push(rotPt(lx, midY - Math.max(1.8, halfT)));
-    lowerPts.push(rotPt(lx, midY + Math.max(1.8, halfT * 0.75)));
-  }
-
+  // Filled multi-layer airfoil polygon
   ctx.beginPath();
   upperPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
   for (let i = lowerPts.length - 1; i >= 0; i--) ctx.lineTo(lowerPts[i][0], lowerPts[i][1]);
@@ -320,7 +478,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     : `rgb(${Math.round(rgb[0] * 242)}, ${Math.round(rgb[1] * 240)}, ${Math.round(rgb[2] * 234)})`;
   ctx.fill();
   ctx.strokeStyle = ir.tunnel.failureMode === 'cracked' ? pal.fail : pal.fg;
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 1.7;
   ctx.stroke();
 
   const stepIdx = Math.max(2, Math.min(segs - 2, Math.round(stepU * segs)));
@@ -333,15 +491,15 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     ctx.strokeStyle = pal.muted; ctx.lineWidth = 1.05; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
   }
 
-  // Surface suction arrows and section Lift (L') / Drag (D') vectors
+  // Surface suction arrows (perpendicular to nose-up pitched upper surface) and L' / D' vectors
   if (showForces) {
     for (const idx of [5, 11, 17, 23]) {
       const up = upperPts[idx];
-      const teTerm = idx >= 21 ? -Math.sin(elevR) * 30 : 0;
-      const sucLen = clamp((1.15 - idx / segs) * (10 + Math.max(0, ir.tunnel.cl) * 20) + teTerm, -18, 28) * (compact ? 0.8 : 1);
+      const teTerm = idx >= 21 ? -Math.sin(elevR) * 28 : 0;
+      const sucLen = clamp((1.15 - idx / segs) * (10 + Math.max(0, ir.tunnel.cl) * 20) + teTerm, -16, 26) * (compact ? 0.8 : 1);
       if (Math.abs(sucLen) > 2.5) {
         const colS = sucLen >= 0 ? pal.flowAccent : pal.warn;
-        drawArrow2D(ctx, up[0], up[1] - 2, up[0] - Math.sin(aR) * sucLen, up[1] - Math.cos(aR) * sucLen, colS, 1.35, 4.4);
+        drawArrow2D(ctx, up[0], up[1] - 2, up[0] + Math.sin(aR) * sucLen, up[1] - Math.cos(aR) * sucLen, colS, 1.35, 4.4);
       }
     }
     const qtr = rotPt(-chLen * 0.22, 0);

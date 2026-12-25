@@ -321,10 +321,12 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
   };
 
   for (const q of ir.quads) {
-    const visualThick = Math.max(0.0012, ir.mass.thickM * q.layers * 5.2);
+    // Realistic multi-ply paper thickness (~1.6x physical stack for crease loft, clamped to avoid Z-fighting or oversized slabs)
+    const visualThick = clamp(ir.mass.thickM * q.layers * 1.6, 0.00055, 0.0026);
     const halfT = 0.5 * visualThick;
-    const nc = q.role === 'wing' ? 7 : 2;
+    const nc = (q.role === 'wing' || q.role === 'nose_fold') ? 7 : 2;
     const ns = q.role === 'wing' ? 5 : 1;
+    const sideSign = q.side < 0 ? -1 : 1;
 
     const evalSurf = (u, v, zOff) => {
       const le = [q.le_in[0] * (1 - v) + q.le_out[0] * v, q.le_in[1] * (1 - v) + q.le_out[1] * v, q.le_in[2] * (1 - v) + q.le_out[2] * v];
@@ -333,11 +335,12 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
       const gx = le[0] + u * (te[0] - le[0]);
       const gy = le[1] + u * (te[1] - le[1]);
       const gz = le[2] + u * (te[2] - le[2]);
-      const nDir = unit3(cross3(sub3(te, le), sub3(q.le_out, q.le_in)));
+      // Multiply spanwise edge by sideSign so port (side=-1) and starboard (side=+1) normals mirror cleanly upward (+z)
+      const nDir = unit3(cross3(sub3(te, le), sc3(sub3(q.le_out, q.le_in), sideSign)));
       const dzCam = 4.0 * q.camber * chord * u * (1 - u);
       const dzElev = u > 0.78 ? (u - 0.78) * chord * Math.sin(q.elevRad) : 0;
       const off = dzCam + dzElev + zOff;
-      const sf = q.role === 'wing' ? clamp(Math.abs(gy) / hs, 0, 1) : (q.role === 'winglet' ? 1.0 : 0.0);
+      const sf = (q.role === 'wing' || q.role === 'nose_fold') ? clamp(Math.abs(gy) / hs, 0, 1) : (q.role === 'winglet' ? 1.0 : 0.0);
       return toGL(gx + nDir[0] * off, gy + nDir[1] * off, gz + nDir[2] * off, sf);
     };
 
@@ -351,10 +354,12 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
 
     const liftColorFor = (u, v, isEdge) => {
       const sf = q.span0 + (q.span1 - q.span0) * v;
-      const layerShade = Math.max(0.84, 1.0 - 0.018 * Math.min(q.layers, 8)) * (isEdge ? 0.82 : 1.0);
-      const chordWeight = q.role === 'wing' ? (0.76 + 0.24 * Math.sin(Math.pow(clamp(u, 0.02, 0.98), 0.7) * Math.PI)) : 0.5;
-      const load = q.role === 'wing'
-        ? clamp((1 - 0.54 * sf) * chordWeight * (0.42 + 0.58 * clamp(Math.abs(ir.tunnel.cl), 0, 1.25)), 0, 1)
+      const layerShade = Math.max(0.80, 1.0 - 0.022 * Math.min(q.layers, 8)) * (isEdge ? 0.82 : 1.0);
+      const isLifting = q.role === 'wing' || q.role === 'nose_fold' || q.role === 'canard' || q.role === 'tail';
+      const chordWeight = isLifting ? (0.76 + 0.24 * Math.sin(Math.pow(clamp(u, 0.02, 0.98), 0.7) * Math.PI)) : 0.5;
+      const roleScale = q.role === 'nose_fold' ? 0.86 : 1.0;
+      const load = isLifting
+        ? clamp((1 - 0.54 * sf) * chordWeight * (0.42 + 0.58 * clamp(Math.abs(ir.tunnel.cl), 0, 1.25)) * roleScale, 0, 1)
         : 0.18;
       return [
         (0.16 + 0.76 * load) * layerShade,
@@ -511,7 +516,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           const u = s / 32;
           const gx = -0.35 * len + u * (1.78 * len);
           let gy = yf * hs;
-          let gz = zBase + zDihedLoc * 0.85;
+          let gz = zBase + zDihedLoc;
 
           const uWing = (gx - xLeLoc) / chordLoc;
           const overWing = Math.exp(-Math.pow((gx - xMidLoc) / (0.65 * chordLoc), 2));
@@ -538,6 +543,14 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
 
           const aft = Math.max(0, (gx - xLeLoc) / len);
           gz -= aft * (Math.sin(Math.max(-0.1, alphaR)) * 0.048 + inducedSlope * 0.14);
+
+          // Enforce non-penetration over the wing chord so streamlines never pass through the wing
+          if (!isTip && uWing > -0.05 && uWing < 1.05) {
+            const uCl = clamp(uWing, 0, 1);
+            const zWing = zDihedLoc + 4.0 * g.wingCam * chordLoc * uCl * (1 - uCl) + (uCl > 0.78 ? (uCl - 0.78) * chordLoc * Math.sin(elevR) : 0);
+            if (zBase > 0) gz = Math.max(gz, zWing + 0.007);
+            else gz = Math.min(gz, zWing - 0.007);
+          }
 
           if (isTip && gx > xLeLoc + 0.25 * chordLoc) {
             const aftTip = (gx - (xLeLoc + 0.25 * chordLoc)) / len;
@@ -614,7 +627,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     const zBaseS = yS * Math.tan(g.dihedDeg * DEG) + ir.tunnel.tipFlexM * sf * sf;
     const sliceCol = [0.15, 0.56, 0.99, 0.98];
     const layersAt = sf < 0.30 ? ir.mass.noseLayers : sf < 0.52 ? ir.mass.wingLayers : 1.0;
-    const halfH = Math.max(0.0020, ir.mass.thickM * layersAt * 6.8);
+    const halfH = 0.5 * clamp(ir.mass.thickM * layersAt * 1.6, 0.00055, 0.0026) + 0.0007;
     const stepU = clamp(g.effNoseRatio * 0.95, 0.20, 0.62);
     let prevTop = null, prevBot = null;
     for (let i = 0; i <= 14; i++) {
@@ -622,7 +635,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
       const gx = xLeS + u * chordS;
       const dzCam = 4.0 * g.wingCam * chordS * u * (1 - u);
       const dzElev = u > 0.78 ? (u - 0.78) * chordS * Math.sin(g.elevDeg * DEG) : 0;
-      const localHalf = halfH * (u < stepU ? 1.0 : 0.45);
+      const localHalf = halfH * (u < stepU ? 1.0 : 0.65);
       const pTop = [-(gx - cgx), zBaseS + dzCam + dzElev + localHalf - cgz, yS];
       const pBot = [-(gx - cgx), zBaseS + dzCam + dzElev - localHalf - cgz, yS];
       if (prevTop) {
