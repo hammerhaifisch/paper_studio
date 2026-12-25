@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="Paper Studio" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232563eb'/%3E%3Cpath d='M19 5L10.5 13.5M19 5L14 19L10.5 13.5L5 10L19 5Z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <title>Paper Studio — 3D Aerodynamics &amp; Origami Wind Tunnel</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-4" />
   <style>
     :root {
       --background: #f5f2eb;
@@ -61,6 +61,12 @@
     summary { list-style: none; cursor: pointer; }
     summary::-webkit-details-marker { display: none; }
     canvas { display: block; }
+    #studio-slot { min-height: 310px; flex: 1 1 auto; }
+    #slice-canvas-wrap { height: 146px; position: relative; width: 100%; }
+    @media (min-width: 640px) {
+      #studio-slot { min-height: 380px; }
+      #slice-canvas-wrap { height: 168px; }
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen flex flex-col">
@@ -242,7 +248,7 @@
                 <span id="wt-slice-val" class="font-mono text-[var(--foreground)] w-9">38%</span>
               </label>
             </div>
-            <div class="relative w-full h-[146px] sm:h-[168px]">
+            <div id="slice-canvas-wrap" class="relative w-full h-[146px] sm:h-[168px]">
               <canvas id="slice-canvas" class="w-full h-full"></canvas>
             </div>
           </div>
