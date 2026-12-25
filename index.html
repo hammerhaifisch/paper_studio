@@ -114,9 +114,9 @@
   </dialog>
 
   <!-- Main 3-Zone Studio -->
-  <div class="flex-1 grid grid-cols-1 lg:grid-cols-[258px_minmax(0,1fr)_274px] gap-3 p-3 min-w-0">
+  <div id="studio-grid" class="flex-1 grid grid-cols-1 lg:grid-cols-[258px_minmax(0,1fr)_274px] gap-3 p-3 min-w-0">
     <!-- Left Rail: Clean Collapsible Controls -->
-    <aside class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3 lg:max-h-[calc(100vh-76px)] lg:overflow-y-auto min-w-0">
+    <aside id="left-rail" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3 lg:max-h-[calc(100vh-76px)] lg:overflow-y-auto min-w-0">
       <div class="flex items-center justify-between gap-2">
         <div class="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--background)] border border-[var(--border)] flex-1">
           <button type="button" data-mode="origami" class="mode-btn active-pill py-1 rounded text-xs font-medium cursor-pointer">Origami</button>
@@ -181,26 +181,30 @@
 
         <!-- VIEW 1: 3D Wind Tunnel & Direct Control-Point Sculpting -->
         <section id="view-studio" class="relative z-10 flex flex-col flex-1 gap-2">
-          <!-- Compact Wind Tunnel & Camera Toolbar -->
-          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--background)] border border-[var(--border)] overflow-x-auto max-w-full" role="group" aria-label="Camera and cross-section view">
-              <button type="button" data-cam="free" class="cam-btn active-pill px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap cursor-pointer">3D Tunnel</button>
-              <button type="button" data-cam="top" class="cam-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--muted-foreground)] whitespace-nowrap cursor-pointer">Top Planform</button>
-              <button type="button" data-cam="side" class="cam-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--muted-foreground)] whitespace-nowrap cursor-pointer">Side View</button>
-              <button type="button" data-cam="front" class="cam-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--muted-foreground)] whitespace-nowrap cursor-pointer">Front Dihedral</button>
+          <!-- Compact Wind Tunnel Legend & Overlay Toggles -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
+              <span class="inline-flex items-center gap-1.5" title="Wing surface color shows aerodynamic lift loading (ΔCp)">
+                <span class="inline-block w-12 h-2 rounded-full" style="background:linear-gradient(90deg,#2b7de9,#49b89f,#e69a2e)"></span>
+                <span class="font-mono">Lift ΔCp</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5" title="Red contour isolines appear on wings as structural stress approaches material yield/fracture limits">
+                <span class="inline-block w-4 h-0.5 rounded-full" style="background:#ef4444"></span>
+                <span class="font-mono">Stress Isolines</span>
+              </span>
+              <span class="hidden sm:inline-flex items-center gap-1.5" title="Streamline hue reflects local airflow speed (darker = slower/higher pressure, brighter cyan = faster/low-pressure suction)">
+                <span class="inline-block w-10 h-1.5 rounded-full" style="background:linear-gradient(90deg,#5b7fb8,#3b9ee8,#26e0e8)"></span>
+                <span class="font-mono">Flow Speed</span>
+              </span>
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5">
-              <div class="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-                <button type="button" data-viz="paper" class="viz-btn active-pill px-2 py-1 rounded text-xs font-medium cursor-pointer">3D Material</button>
-                <button type="button" data-viz="pressure" class="viz-btn px-2 py-1 rounded text-xs font-medium text-[var(--muted-foreground)] cursor-pointer">Lift ΔCp</button>
-                <button type="button" data-viz="stress" class="viz-btn px-2 py-1 rounded text-xs font-medium text-[var(--muted-foreground)] cursor-pointer">Stress &amp; Cracks</button>
-              </div>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-slice" type="checkbox" checked /><span>Airfoil Slice</span></label>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-sculpt" type="checkbox" checked /><span>Sculpt</span></label>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-forces" type="checkbox" checked /><span>Forces</span></label>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-flow" type="checkbox" checked /><span>Airflow</span></label>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-orbit" type="checkbox" /><span>Auto-Orbit</span></label>
+              <button type="button" id="reset-cam-btn" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer" title="Reset 3D camera angle">Reset View</button>
             </div>
           </div>
 
@@ -226,7 +230,7 @@
                   <span id="wt-slice-val" class="font-mono text-[var(--foreground)] w-9">38%</span>
                 </label>
               </div>
-              <div id="sculpt-hint" class="hidden sm:block font-mono text-[var(--muted-foreground)]">Drag glowing handles to sculpt wing live</div>
+              <div id="sculpt-hint" class="hidden sm:block font-mono text-[var(--muted-foreground)]">Hover handles to sculpt · Drag empty space to orbit</div>
             </div>
           </div>
         </section>
@@ -241,7 +245,7 @@
     </main>
 
     <!-- Right Rail: Focused Telemetry, Structural Integrity & Coach -->
-    <aside class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3 lg:max-h-[calc(100vh-76px)] lg:overflow-y-auto min-w-0">
+    <aside id="right-rail" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3 lg:max-h-[calc(100vh-76px)] lg:overflow-y-auto min-w-0">
       <!-- Flight Score -->
       <div>
         <div class="flex items-center justify-between mb-1.5">
@@ -1542,14 +1546,15 @@
       }
     }
 
-    // Build TRUE 3D Volumetric Multi-Layer Folded Origami Solid Mesh (with camber, thickness, wing flex & brittle cracks!)
-    function buildVolumetricAircraftBuffers(ir, vizMode, applyFlex, flutterPhase = 0) {
+    // Build TRUE 3D Volumetric Multi-Layer Folded Origami Solid Mesh:
+    // Always shows Lift ΔCp aerodynamic loading + red structural stress isolines + wing flex & brittle cracks!
+    function buildVolumetricAircraftBuffers(ir, surfaceMode, applyFlex, flutterPhase = 0) {
       const tris = [], lines = [];
       const [cgx,,cgz] = ir.mass.cg;
       const hs = Math.max(0.02, 0.5 * ir.mass.wingSpan);
       const baseRgb = ir.mat.rgb;
       const flexM = applyFlex ? ir.tunnel.tipFlexM : 0;
-      const flutter = (!ir.mat.brittle && ir.tunnel.stressRatio > 0.72) ? Math.sin(flutterPhase * 22) * 0.004 * ir.tunnel.stressRatio : 0;
+      const flutter = (!ir.mat.brittle && ir.tunnel.stressRatio > 0.72) ? Math.sin(flutterPhase * 16) * 0.0035 * ir.tunnel.stressRatio : 0;
       const buckled = ir.tunnel.failureMode === 'buckled';
       const cracked = ir.tunnel.failureMode === 'cracked';
 
@@ -1560,12 +1565,15 @@
         return [-(gx - cgx), (gz + dzFlex - cgz), gy];
       };
 
+      // Red structural stress contour thresholds (fraction of material yield/fracture limit)
+      const stressIsoLevels = [0.55, 0.72, 0.88, 1.02, 1.20];
+
       for (const q of ir.quads) {
         // Real multi-layer thickness (visually legible stacked paper strata: 1x..9x!)
         const visualThick = Math.max(0.0012, ir.mass.thickM * q.layers * 5.2);
         const halfT = 0.5 * visualThick;
-        const nc = q.role === 'wing' ? 5 : 2;
-        const ns = q.role === 'wing' ? 3 : 1;
+        const nc = q.role === 'wing' ? 7 : 2;
+        const ns = q.role === 'wing' ? 5 : 1;
 
         const evalSurf = (u, v, zOff) => {
           const le = [q.le_in[0]*(1-v)+q.le_out[0]*v, q.le_in[1]*(1-v)+q.le_out[1]*v, q.le_in[2]*(1-v)+q.le_out[2]*v];
@@ -1583,42 +1591,83 @@
           return toGL(gx + nDir[0]*off, gy + nDir[1]*off, gz + nDir[2]*off, sf);
         };
 
-        const colorFor = (v, isEdge) => {
+        // Normalized local structural bending stress on wing panels (peaks at wing root & mid-spar)
+        const stressAt = (u, v) => {
+          if (q.role !== 'wing') return 0;
           const sf = q.span0 + (q.span1 - q.span0) * v;
-          if (vizMode === 'pressure') {
-            const load = q.role === 'wing' ? clamp((1 - 0.55*sf) * (0.4 + 0.6*clamp(Math.abs(ir.tunnel.cl),0,1.2)), 0, 1) : 0.2;
-            return [0.15 + 0.78*load, 0.45 + 0.35*(1-Math.abs(load-0.5)*2), 0.92 - 0.72*load, 1.0];
-          }
-          if (vizMode === 'stress') {
-            const s = q.role === 'wing' ? clamp((1 - 0.78*sf) * Math.max(0.22, ir.tunnel.stressRatio), 0, 1) : 0.15;
-            return [0.18 + 0.80*s, 0.74*(1 - 0.82*s), 0.25*(1 - s), 1.0];
-          }
-          // Authentic multi-layer material color (stacked nose folds look subtly richer/denser!)
-          const layerShade = Math.max(0.76, 1.0 - 0.026 * Math.min(q.layers, 8)) * (isEdge ? 0.84 : 1.0);
-          return [baseRgb[0]*layerShade, baseRgb[1]*layerShade, baseRgb[2]*layerShade, 1.0];
+          const rootFactor = Math.pow(Math.max(0, 1 - 0.85 * sf), 1.32);
+          const chordFactor = 0.82 + 0.22 * Math.sin(clamp(u, 0, 1) * Math.PI);
+          return ir.tunnel.stressRatio * rootFactor * chordFactor;
         };
 
-        // Extruded Top & Bottom Skins + Solid Perimeter Thickness Walls
+        const colorFor = (u, v, isEdge) => {
+          const sf = q.span0 + (q.span1 - q.span0) * v;
+          const layerShade = Math.max(0.84, 1.0 - 0.018 * Math.min(q.layers, 8)) * (isEdge ? 0.82 : 1.0);
+          if (surfaceMode === 'paper') {
+            return [baseRgb[0]*layerShade, baseRgb[1]*layerShade, baseRgb[2]*layerShade, 1.0];
+          }
+          // Always-on Lift ΔCp aerodynamic loading colormap (blue -> teal -> warm gold/amber)
+          const chordWeight = q.role === 'wing' ? (0.76 + 0.24 * Math.sin(Math.pow(clamp(u, 0.02, 0.98), 0.7) * Math.PI)) : 0.5;
+          const load = q.role === 'wing'
+            ? clamp((1 - 0.54 * sf) * chordWeight * (0.42 + 0.58 * clamp(Math.abs(ir.tunnel.cl), 0, 1.25)), 0, 1)
+            : 0.18;
+          const r = (0.16 + 0.76 * load) * layerShade;
+          const g = (0.46 + 0.34 * (1 - Math.abs(load - 0.5) * 2)) * layerShade;
+          const b = (0.90 - 0.70 * load) * layerShade;
+          return [r, g, b, 1.0];
+        };
+
+        // Extruded Top & Bottom Skins + Solid Perimeter Thickness Walls + Red Stress Isolines
         for (let ic = 0; ic < nc; ic++) {
-          const u0 = ic/nc, u1 = (ic+1)/nc;
+          const u0 = ic/nc, u1 = (ic+1)/nc, uMid = 0.5*(u0+u1);
           for (let is = 0; is < ns; is++) {
-            const v0 = is/ns, v1 = (is+1)/ns;
-            const col = colorFor(0.5*(v0+v1), false);
+            const v0 = is/ns, v1 = (is+1)/ns, vMid = 0.5*(v0+v1);
+            const col = colorFor(uMid, vMid, false);
             const t00 = evalSurf(u0,v0, halfT), t10 = evalSurf(u1,v0, halfT), t11 = evalSurf(u1,v1, halfT), t01 = evalSurf(u0,v1, halfT);
             const b00 = evalSurf(u0,v0,-halfT), b10 = evalSurf(u1,v0,-halfT), b11 = evalSurf(u1,v1,-halfT), b01 = evalSurf(u0,v1,-halfT);
             pushQuad(tris, t00, t10, t11, t01, col);
-            pushQuad(tris, b00, b01, b11, b10, [col[0]*0.90, col[1]*0.90, col[2]*0.90, 1]);
+            pushQuad(tris, b00, b01, b11, b10, [col[0]*0.88, col[1]*0.88, col[2]*0.88, 1]);
 
-            const eCol = colorFor(0.5*(v0+v1), true);
+            const eCol = colorFor(uMid, vMid, true);
             if (ic === 0) pushQuad(tris, t00, t01, b01, b00, eCol);       // Leading-edge thickness face
             if (ic === nc-1) pushQuad(tris, t10, b10, b11, t11, eCol);    // Trailing-edge thickness face
             if (is === ns-1) pushQuad(tris, t01, t11, b11, b01, eCol);    // Wingtip thickness face
             if (is === 0) pushQuad(tris, t00, b00, b10, t10, eCol);       // Root crease thickness face
+
+            // Marching-Squares Red Stress Isolines directly over Lift ΔCp when wing stress enters dangerous regimes!
+            if (q.role === 'wing' && ir.tunnel.stressRatio >= 0.52) {
+              const s00 = stressAt(u0, v0), s10 = stressAt(u1, v0), s11 = stressAt(u1, v1), s01 = stressAt(u0, v1);
+              const sMin = Math.min(s00, s10, s11, s01), sMax = Math.max(s00, s10, s11, s01);
+              const corners = [[u0, v0, s00], [u1, v0, s10], [u1, v1, s11], [u0, v1, s01]];
+              for (const lvl of stressIsoLevels) {
+                if (lvl < sMin || lvl > sMax) continue;
+                const hits = [];
+                for (let e = 0; e < 4; e++) {
+                  const a = corners[e], b = corners[(e + 1) % 4];
+                  if ((a[2] <= lvl && b[2] > lvl) || (b[2] <= lvl && a[2] > lvl)) {
+                    const t = (lvl - a[2]) / (b[2] - a[2]);
+                    hits.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+                  }
+                }
+                if (hits.length >= 2) {
+                  const severe = lvl >= 0.85;
+                  const isoCol = severe ? [0.98, 0.12, 0.14, 0.98] : [0.96, 0.28, 0.16, 0.88];
+                  const zLift = halfT * 1.32;
+                  pushLine(lines, evalSurf(hits[0][0], hits[0][1], zLift),  evalSurf(hits[1][0], hits[1][1], zLift),  isoCol);
+                  pushLine(lines, evalSurf(hits[0][0], hits[0][1], -zLift), evalSurf(hits[1][0], hits[1][1], -zLift), isoCol);
+                  if (severe) {
+                    // Subtle doubled contour highlight for critical stress (>85% of yield/fracture limit)
+                    const zLift2 = halfT * 1.52;
+                    pushLine(lines, evalSurf(hits[0][0], hits[0][1], zLift2), evalSurf(hits[1][0], hits[1][1], zLift2), [1.0, 0.08, 0.12, 0.92]);
+                  }
+                }
+              }
+            }
           }
         }
 
         // Crisp origami crease lines around each folded panel
-        const cCol = [0.22, 0.27, 0.35, 0.72];
+        const cCol = [0.22, 0.27, 0.35, 0.65];
         for (let ic = 0; ic < nc; ic++) {
           const u0 = ic/nc, u1 = (ic+1)/nc;
           pushLine(lines, evalSurf(u0,0,halfT*1.15), evalSurf(u1,0,halfT*1.15), cCol);
@@ -1630,7 +1679,7 @@
 
       // Visible Jagged Fracture Cracks on Brittle Materials (Balsa / Cardstock / Carbon) when overloaded!
       if (cracked) {
-        const crackCol = [0.96, 0.18, 0.14, 1.0];
+        const crackCol = [0.98, 0.14, 0.12, 1.0];
         const g = ir.geom;
         for (const side of [1, -1]) {
           const yC = side * hs * 0.16;
@@ -1651,7 +1700,18 @@
       return { tris: new Float32Array(tris), lines: new Float32Array(lines) };
     }
 
-    // Build 3D Wind Tunnel Chamber, Volumetric Streamlines, Lift Curtain & Force Vectors
+    // Map local airflow speed ratio vNorm (0.75 = slower/high-P -> 1.0 = ambient -> 1.45 = faster/low-P suction)
+    // to a calm, single continuous aerodynamic speed palette
+    function flowSpeedColor(vNorm, alpha) {
+      const t = clamp((vNorm - 0.78) / 0.62, 0, 1);
+      // Slate-blue (slower) -> Sky blue (ambient) -> Luminous cyan-aqua (accelerated suction)
+      const r = 0.36 - 0.20 * t;
+      const g = 0.50 + 0.36 * t;
+      const b = 0.74 + 0.20 * t;
+      return [r, g, b, alpha];
+    }
+
+    // Build 3D Wind Tunnel Chamber, Calm Speed-Colored Streamlines & Force Vectors
     function buildWindTunnelOverlays(ir, showFlow, showForces, simT) {
       const tris = [], lines = [];
       const [cgx,,cgz] = ir.mass.cg;
@@ -1659,7 +1719,7 @@
       const g = ir.geom;
 
       // Subtle 3D Wind Tunnel Test-Section Glass Frame & Floor Grid
-      const boxCol = [0.46, 0.53, 0.64, 0.22];
+      const boxCol = [0.46, 0.53, 0.64, 0.20];
       const wx0 = -len*1.05, wx1 = len*1.15, wy0 = -hs*1.65, wy1 = hs*1.65, wz0 = -0.10, wz1 = 0.13;
       const corners = [
         [wx0,wz0,wy0],[wx1,wz0,wy0],[wx1,wz0,wy1],[wx0,wz0,wy1],
@@ -1668,18 +1728,18 @@
       [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(([a,b]) => pushLine(lines, corners[a], corners[b], boxCol));
       for (let i = -3; i <= 3; i++) {
         const zf = (i/3) * wy1;
-        pushLine(lines, [wx0, wz0, zf], [wx1, wz0, zf], [0.46,0.53,0.64,0.14]);
+        pushLine(lines, [wx0, wz0, zf], [wx1, wz0, zf], [0.46,0.53,0.64,0.12]);
       }
       for (let i = 0; i <= 6; i++) {
         const xf = wx0 + (i/6)*(wx1-wx0);
-        pushLine(lines, [xf, wz0, wy0], [xf, wz0, wy1], [0.46,0.53,0.64,0.14]);
+        pushLine(lines, [xf, wz0, wy0], [xf, wz0, wy1], [0.46,0.53,0.64,0.12]);
       }
 
-      // 3D Volumetric Multi-Height Streamlines + Helical Wingtip Vortices (Coupled to EVERY Parameter!)
+      // 3D Volumetric Multi-Height Streamlines + Helical Wingtip Vortices (Calm, Thin, Speed-Colored!)
       if (showFlow) {
         const alphaR = clamp(wtAlphaDeg, -8, 26) * DEG;
         const elevR = clamp(g.elevDeg, -14, 18) * DEG;
-        const yFracs = [-1.03, -0.82, -0.52, -0.22, 0.0, 0.22, 0.52, 0.82, 1.03];
+        const yFracs = [-1.03, -0.80, -0.50, -0.22, 0.0, 0.22, 0.50, 0.80, 1.03];
         const liftStrength = clamp(ir.tunnel.cl, -0.5, 1.8);
         const inducedSlope = clamp(liftStrength / (Math.PI * Math.max(0.8, ir.mass.ar * ir.derivs.oswaldE)), -0.15, 0.42);
         // Winglets physically suppress wingtip vortex swirl intensity & elevate the vortex core!
@@ -1699,17 +1759,26 @@
           for (const zBase of zLevels) {
             let prev = null;
             const pts = [];
-            for (let s = 0; s <= 28; s++) {
-              const u = s / 28;
+            const vSpeeds = [];
+            for (let s = 0; s <= 32; s++) {
+              const u = s / 32;
               const gx = -0.35 * len + u * (1.78 * len);
               let gy = yf * hs;
               let gz = zBase + zDihedLoc * 0.85;
 
-              // Local chord-normalized position around this span station's real swept wing section
               const uWing = (gx - xLeLoc) / chordLoc;
               const overWing = Math.exp(-Math.pow((gx - xMidLoc) / (0.65 * chordLoc), 2));
               // Camber + lift upper acceleration & lower stagnation bump
               gz += (zBase > 0 ? (0.009 + g.wingCam * 0.24) : -(0.004 + g.wingCam * 0.06)) * overWing * (0.45 + 0.55 * clamp(liftStrength + 0.3, 0, 1.8));
+
+              // Local Bernoulli speed ratio v/V∞ (accelerates in upper suction peak & vortex core, slows under nose/lower wing)
+              let vNorm = 1.0;
+              if (!isTip) {
+                const liftTerm = clamp(liftStrength, -0.3, 1.5);
+                vNorm += (zBase > 0 ? (0.20 * liftTerm + g.wingCam * 3.8) : -(0.12 * Math.max(0, liftTerm) + 0.06)) * overWing;
+              } else if (gx > xLeLoc + 0.25 * chordLoc) {
+                vNorm += 0.24 * wingletDamp * clamp(Math.abs(liftStrength), 0.15, 1.4);
+              }
 
               // Ventral keel displacement on lower centerline streamlines
               if (zBase < 0 && absY < 0.28 && g.keelH > 0.001 && uWing > -0.1 && uWing < 1.25) {
@@ -1717,7 +1786,7 @@
                 gz -= g.keelH * 0.72 * (1 - absY / 0.28) * keelEnv;
               }
 
-              // Trailing-edge Kutta-condition reflex/flap kick (visibly bends flow UP for +reflex, DOWN for -flap!)
+              // Trailing-edge Kutta-condition reflex/flap kick
               const teStart = xLeLoc + 0.68 * chordLoc;
               if (gx > teStart && !isTip) {
                 const aftTe = (gx - teStart) / len;
@@ -1739,27 +1808,36 @@
               }
               const pt = [-(gx - cgx), gz - cgz, gy];
               pts.push(pt);
+              vSpeeds.push(vNorm);
               if (prev) {
-                const col = isTip ? [0.92, 0.56, 0.14, 0.68] : (zBase > 0 ? [0.16, 0.54, 0.96, 0.45] : [0.22, 0.72, 0.76, 0.32]);
-                pushLine(lines, prev, pt, col);
+                const segAlpha = isTip ? 0.30 : (zBase > 0 ? 0.26 : 0.18);
+                pushLine(lines, prev, pt, flowSpeedColor(vNorm, segAlpha));
               }
               prev = pt;
             }
-            // Flowing bright 3D tracer chevrons (solid triangles so they stay crisp on Retina mobile displays!)
+            // Smooth, slim, semi-transparent 3D airflow darts moving strictly proportional to wind speed!
+            const flowRate = 0.035 + wtSpeed * 0.022; // calm & smooth: ~0.19 passes/s at 7 m/s
             for (let pulse = 0; pulse < 2; pulse++) {
-              const ph = (simT * (0.48 + wtSpeed * 0.045) + ci * 0.13 + (zBase > 0 ? 0 : 0.37) + pulse * 0.5) % 1;
+              const ph = (simT * flowRate + ci * 0.13 + (zBase > 0 ? 0 : 0.37) + pulse * 0.5) % 1;
               const fIdx = ph * (pts.length - 3);
               const i0 = Math.floor(fIdx), frac = fIdx - i0;
               const pA = pts[i0], pB = pts[i0 + 1], pC = pts[i0 + 2];
               const head = [pB[0]+(pC[0]-pB[0])*frac, pB[1]+(pC[1]-pB[1])*frac, pB[2]+(pC[2]-pB[2])*frac];
               const tail = [pA[0]+(pB[0]-pA[0])*frac, pA[1]+(pB[1]-pA[1])*frac, pA[2]+(pB[2]-pA[2])*frac];
-              const dir = unit3(sub3(head, tail));
-              const side = unit3(cross3(dir, [0, 1, 0]));
+              // Extend arrow slightly backwards for a sleek, narrow silhouette
+              const segDir = sub3(head, tail);
+              const segLen = Math.max(1e-5, norm3(segDir));
+              const dir = sc3(segDir, 1 / segLen);
+              const arrowLen = Math.max(segLen * 1.15, 0.013);
+              const backPt = sub3(head, sc3(dir, arrowLen));
+              const refUp = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+              const side = unit3(cross3(dir, refUp));
               const upV = unit3(cross3(side, dir));
-              const wSz = isTip ? 0.0042 : 0.0034;
-              const pCol = isTip ? [0.98, 0.62, 0.14, 0.96] : [0.18, 0.62, 0.98, 0.94];
-              pushTri(tris, head, add3(tail, sc3(side, wSz)), add3(tail, sc3(side, -wSz)), pCol);
-              pushTri(tris, head, add3(tail, sc3(upV, wSz)), add3(tail, sc3(upV, -wSz)), pCol);
+              const wSz = 0.00145; // thin & sleek
+              const vLoc = vSpeeds[i0] + (vSpeeds[i0 + 1] - vSpeeds[i0]) * frac;
+              const pCol = flowSpeedColor(vLoc, 0.54);
+              pushTri(tris, head, add3(backPt, sc3(side, wSz)), add3(backPt, sc3(side, -wSz)), pCol);
+              pushTri(tris, head, add3(backPt, sc3(upV, wSz)), add3(backPt, sc3(upV, -wSz)), pCol);
             }
           }
         }
@@ -1847,17 +1925,21 @@
     let cachedPlaneGL = null;
     let cachedFlightPlaneGL = null;
     let currentView = 'studio';
-    let camPreset = 'free'; // 'free' | 'top' | 'side' | 'front'
-    let vizMode = 'paper';
     let showSlice = true, showSculpt = true, showForces = true, showFlow = true, autoOrbit = false, paused = false;
     let wtSpeed = 7.0, wtAlphaDeg = 7.0, slicePct = 38;
     let activeFoldStep = 1, simTime = 0;
-    let orbit = { theta: 0.68, phi: 1.08, radius: 0.48, dragging: false, lx: 0, ly: 0 };
+    const DEFAULT_ORBIT = { theta: 0.68, phi: 1.08, radius: 0.48 };
+    let orbit = { ...DEFAULT_ORBIT, dragging: false, lx: 0, ly: 0 };
+    const DEFAULT_CHAMBER_ORBIT = { theta: 1.75, phi: 1.18, distMul: 1.0 };
+    let chamberOrbits = new Map();
     let activeHandle = null;
     let hoveredHandle = null;
     let lastVP = m4Identity();
     let lastOverlayAnchors = null;
     let chamberSlots = new Map();
+
+    // Deterministic wrench/tool SVG icon (reserving sparkles strictly for AI/LLM features!)
+    const TOOL_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
 
     const glEngine = new StudioWebGL(document.getElementById('webgl-canvas'));
 
@@ -1900,7 +1982,7 @@
       document.getElementById('undo-btn').disabled = false;
     }
 
-    // Screen-Projected 3D Axis Sculpt Handles: dragging ALWAYS follows your cursor in 3D from any camera angle!
+    // Screen-Projected 3D Axis Sculpt Handles: semi-translucent until hovered, dragging follows cursor in 3D!
     function getSculptHandles() {
       if (!latest || !showSculpt) return [];
       const ir = latest.ir, g = ir.geom, [cgx,,cgz] = ir.mass.cg;
@@ -1908,104 +1990,97 @@
       const isO = spec.mode === 'origami';
       const handles = [];
 
-      if (camPreset === 'top' || camPreset === 'free') {
+      handles.push({
+        id: 'wingtip', label: 'Sweep & Span',
+        valueText: () => isO
+          ? `Span ${Math.round(spec.origami.wing_span_ratio*100)}% · Sweep ${Math.round(spec.origami.sweep_deg)}°`
+          : `Span ${Math.round(spec.sandbox.wingspan_mm)}mm · Sweep ${Math.round(spec.sandbox.sweep_deg)}°`,
+        pos: toGL(g.xLe2, g.halfSpan, g.z2),
+        axes: [
+          { dir: [0, 0, 1], apply: d => {
+            if (isO) spec.origami.wing_span_ratio = clamp(spec.origami.wing_span_ratio + d * 4.5, 0.36, 0.95);
+            else spec.sandbox.wingspan_mm = clamp(spec.sandbox.wingspan_mm + d * 1400, 110, 340);
+          }},
+          { dir: [-1, 0, 0], apply: d => {
+            if (isO) spec.origami.sweep_deg = clamp(spec.origami.sweep_deg + d * 280, 18, 74);
+            else spec.sandbox.sweep_deg = clamp(spec.sandbox.sweep_deg + d * 280, -10, 72);
+          }}
+        ]
+      });
+      handles.push({
+        id: 'nose', label: isO ? 'Nose Fold' : 'Ballast CG',
+        valueText: () => isO ? `Nose ${Math.round(spec.origami.nose_fold_ratio*100)}%` : `Ballast ${Math.round(spec.sandbox.ballast_x_pct)}%`,
+        pos: toGL(0.015, 0, 0.005),
+        axes: [
+          { dir: [-1, 0, 0], apply: d => {
+            if (isO) spec.origami.nose_fold_ratio = clamp(spec.origami.nose_fold_ratio + d * 2.5, 0.20, 0.70);
+            else spec.sandbox.ballast_x_pct = clamp(spec.sandbox.ballast_x_pct + d * 280, 5, 65);
+          }}
+        ]
+      });
+
+      const sf = clamp(slicePct / 100, 0.12, 0.85);
+      const yS = sf * g.halfSpan;
+      const xLeS = g.xLe0 + sf * (g.xLe2 - g.xLe0);
+      const xTeS = g.xTe0 + sf * (g.xTe2 - g.xTe0);
+      const xMid = 0.5 * (xLeS + xTeS);
+      const zS = yS * Math.tan(g.dihedDeg * DEG);
+      handles.push({
+        id: 'camber', label: 'Wing Camber',
+        valueText: () => `Camber ${(isO ? spec.origami.camber_pct : spec.sandbox.camber_pct).toFixed(1)}%`,
+        pos: toGL(xMid, yS, zS + g.wingCam * 0.14 + 0.006),
+        axes: [
+          { dir: [0, 1, 0], apply: d => {
+            if (isO) spec.origami.camber_pct = clamp(spec.origami.camber_pct + d * 48, -1, 6);
+            else spec.sandbox.camber_pct = clamp(spec.sandbox.camber_pct + d * 48, -1, 7);
+          }}
+        ]
+      });
+      handles.push({
+        id: 'reflex', label: 'TE Reflex',
+        valueText: () => `Reflex ${(isO ? spec.origami.elevator_deg : spec.sandbox.elevator_deg).toFixed(1)}°`,
+        pos: toGL(xTeS, yS, zS + Math.sin(g.elevDeg*DEG)*0.024),
+        axes: [
+          { dir: [0, 1, 0], apply: d => {
+            if (isO) spec.origami.elevator_deg = clamp(spec.origami.elevator_deg + d * 130, -8, 14);
+            else spec.sandbox.elevator_deg = clamp(spec.sandbox.elevator_deg + d * 130, -10, 14);
+          }}
+        ]
+      });
+      handles.push({
+        id: 'keel', label: isO ? 'Keel Depth' : 'Fin Height',
+        valueText: () => isO ? `Keel ${Math.round(spec.origami.keel_depth_mm)} mm` : `Fin ${Math.round(spec.sandbox.fin_height_mm)} mm`,
+        pos: toGL(g.xTe0 * 0.72, 0, isO ? -g.keelH : g.keelH),
+        axes: [
+          { dir: [0, isO ? -1 : 1, 0], apply: d => {
+            if (isO) spec.origami.keel_depth_mm = clamp(spec.origami.keel_depth_mm + d * 360, 0, 34);
+            else spec.sandbox.fin_height_mm = clamp(spec.sandbox.fin_height_mm + d * 360, 0, 50);
+          }}
+        ]
+      });
+      handles.push({
+        id: 'dihedral', label: 'Dihedral',
+        valueText: () => `Dihedral ${(isO ? spec.origami.dihedral_deg : spec.sandbox.dihedral_deg).toFixed(1)}°`,
+        pos: toGL(g.xTe2 * 0.75, -g.halfSpan, g.z2),
+        axes: [
+          { dir: [0, 1, 0], apply: d => {
+            if (isO) spec.origami.dihedral_deg = clamp(spec.origami.dihedral_deg + d * 165, -8, 20);
+            else spec.sandbox.dihedral_deg = clamp(spec.sandbox.dihedral_deg + d * 165, -10, 22);
+          }}
+        ]
+      });
+      if (g.wingletH > 0.002) {
         handles.push({
-          id: 'wingtip', label: 'Sweep & Span',
-          valueText: () => isO
-            ? `Span ${Math.round(spec.origami.wing_span_ratio*100)}% · Sweep ${Math.round(spec.origami.sweep_deg)}°`
-            : `Span ${Math.round(spec.sandbox.wingspan_mm)}mm · Sweep ${Math.round(spec.sandbox.sweep_deg)}°`,
-          pos: toGL(g.xLe2, g.halfSpan, g.z2),
-          axes: [
-            // +Z_gl moves right wingtip outward -> increases span!
-            { dir: [0, 0, 1], apply: d => {
-              if (isO) spec.origami.wing_span_ratio = clamp(spec.origami.wing_span_ratio + d * 4.5, 0.36, 0.95);
-              else spec.sandbox.wingspan_mm = clamp(spec.sandbox.wingspan_mm + d * 1400, 110, 340);
-            }},
-            // -X_gl moves wingtip LE aft -> increases sweep!
-            { dir: [-1, 0, 0], apply: d => {
-              if (isO) spec.origami.sweep_deg = clamp(spec.origami.sweep_deg + d * 280, 18, 74);
-              else spec.sandbox.sweep_deg = clamp(spec.sandbox.sweep_deg + d * 280, -10, 72);
-            }}
-          ]
-        });
-        handles.push({
-          id: 'nose', label: isO ? 'Nose Fold' : 'Ballast CG',
-          valueText: () => isO ? `Nose ${Math.round(spec.origami.nose_fold_ratio*100)}%` : `Ballast ${Math.round(spec.sandbox.ballast_x_pct)}%`,
-          pos: toGL(0.015, 0, 0.005),
-          axes: [
-            { dir: [-1, 0, 0], apply: d => {
-              if (isO) spec.origami.nose_fold_ratio = clamp(spec.origami.nose_fold_ratio + d * 2.5, 0.20, 0.70);
-              else spec.sandbox.ballast_x_pct = clamp(spec.sandbox.ballast_x_pct + d * 280, 5, 65);
-            }}
-          ]
-        });
-      }
-      if (camPreset === 'side' || camPreset === 'free') {
-        const sf = camPreset === 'side' ? clamp(slicePct / 100, 0.05, 0.92) : 0.35;
-        const yS = sf * g.halfSpan;
-        const xLeS = g.xLe0 + sf * (g.xLe2 - g.xLe0);
-        const xTeS = g.xTe0 + sf * (g.xTe2 - g.xTe0);
-        const xMid = 0.5 * (xLeS + xTeS);
-        const zS = yS * Math.tan(g.dihedDeg * DEG);
-        handles.push({
-          id: 'camber', label: 'Wing Camber',
-          valueText: () => `Camber ${(isO ? spec.origami.camber_pct : spec.sandbox.camber_pct).toFixed(1)}%`,
-          pos: toGL(xMid, yS, zS + g.wingCam * 0.14 + 0.006),
+          id: 'winglet', label: 'Winglet',
+          valueText: () => `Winglet ${Math.round(isO ? spec.origami.winglet_height_mm : spec.sandbox.winglet_height_mm)} mm`,
+          pos: toGL(g.xTe2, g.halfSpan, g.z2 + Math.max(0.01, g.wingletH)),
           axes: [
             { dir: [0, 1, 0], apply: d => {
-              if (isO) spec.origami.camber_pct = clamp(spec.origami.camber_pct + d * 48, -1, 6);
-              else spec.sandbox.camber_pct = clamp(spec.sandbox.camber_pct + d * 48, -1, 7);
+              if (isO) spec.origami.winglet_height_mm = clamp(spec.origami.winglet_height_mm + d * 280, 0, 30);
+              else spec.sandbox.winglet_height_mm = clamp(spec.sandbox.winglet_height_mm + d * 280, 0, 32);
             }}
           ]
         });
-        handles.push({
-          id: 'reflex', label: 'TE Reflex',
-          valueText: () => `Reflex ${(isO ? spec.origami.elevator_deg : spec.sandbox.elevator_deg).toFixed(1)}°`,
-          pos: toGL(xTeS, yS, zS + Math.sin(g.elevDeg*DEG)*0.024),
-          axes: [
-            { dir: [0, 1, 0], apply: d => {
-              if (isO) spec.origami.elevator_deg = clamp(spec.origami.elevator_deg + d * 130, -8, 14);
-              else spec.sandbox.elevator_deg = clamp(spec.sandbox.elevator_deg + d * 130, -10, 14);
-            }}
-          ]
-        });
-        handles.push({
-          id: 'keel', label: isO ? 'Keel Depth' : 'Fin Height',
-          valueText: () => isO ? `Keel ${Math.round(spec.origami.keel_depth_mm)} mm` : `Fin ${Math.round(spec.sandbox.fin_height_mm)} mm`,
-          pos: toGL(g.xTe0 * 0.72, 0, isO ? -g.keelH : g.keelH),
-          axes: [
-            { dir: [0, isO ? -1 : 1, 0], apply: d => {
-              if (isO) spec.origami.keel_depth_mm = clamp(spec.origami.keel_depth_mm + d * 360, 0, 34);
-              else spec.sandbox.fin_height_mm = clamp(spec.sandbox.fin_height_mm + d * 360, 0, 50);
-            }}
-          ]
-        });
-      }
-      if (camPreset === 'front' || camPreset === 'free') {
-        handles.push({
-          id: 'dihedral', label: 'Dihedral',
-          valueText: () => `Dihedral ${(isO ? spec.origami.dihedral_deg : spec.sandbox.dihedral_deg).toFixed(1)}°`,
-          pos: toGL(g.xTe2 * 0.75, -g.halfSpan, g.z2),
-          axes: [
-            { dir: [0, 1, 0], apply: d => {
-              if (isO) spec.origami.dihedral_deg = clamp(spec.origami.dihedral_deg + d * 165, -8, 20);
-              else spec.sandbox.dihedral_deg = clamp(spec.sandbox.dihedral_deg + d * 165, -10, 22);
-            }}
-          ]
-        });
-        if (g.wingletH > 0.002 || camPreset === 'front') {
-          handles.push({
-            id: 'winglet', label: 'Winglet',
-            valueText: () => `Winglet ${Math.round(isO ? spec.origami.winglet_height_mm : spec.sandbox.winglet_height_mm)} mm`,
-            pos: toGL(g.xTe2, g.halfSpan, g.z2 + Math.max(0.01, g.wingletH)),
-            axes: [
-              { dir: [0, 1, 0], apply: d => {
-                if (isO) spec.origami.winglet_height_mm = clamp(spec.origami.winglet_height_mm + d * 280, 0, 30);
-                else spec.sandbox.winglet_height_mm = clamp(spec.sandbox.winglet_height_mm + d * 280, 0, 32);
-              }}
-            ]
-          });
-        }
       }
       return handles;
     }
@@ -2145,20 +2220,21 @@
             const [px, py] = sampleStreamY(k, i / 32);
             if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
           }
-          ctx.strokeStyle = k <= 0 ? pal.primary : pal.muted;
-          ctx.globalAlpha = k <= 0 ? 0.52 : 0.30;
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = k <= 0 ? '#38bdf8' : pal.muted;
+          ctx.globalAlpha = k <= 0 ? 0.36 : 0.22;
+          ctx.lineWidth = 1.05;
           ctx.stroke();
 
-          // Moving tracer beads (upper-surface flow accelerates proportionally to Cl!)
-          const speedMult = k <= 0 ? (1.10 + clamp(ir.tunnel.cl, 0, 1.2) * 0.22) : 0.90;
+          // Calm, smooth tracer beads proportional to wind speed (faster over upper suction side)
+          const speedMult = k <= 0 ? (1.08 + clamp(ir.tunnel.cl, 0, 1.2) * 0.20) : 0.90;
+          const sliceFlowRate = 0.045 + wtSpeed * 0.020;
           for (let b = 0; b < 2; b++) {
-            const uBead = (simTime * (0.34 + wtSpeed * 0.032) * speedMult + b * 0.5 + (k + 3) * 0.11) % 1;
+            const uBead = (simTime * sliceFlowRate * speedMult + b * 0.5 + (k + 3) * 0.11) % 1;
             const [bxPt, byPt] = sampleStreamY(k, uBead);
             ctx.beginPath();
-            ctx.arc(bxPt, byPt, k <= 0 ? 2.3 : 1.8, 0, Math.PI * 2);
-            ctx.fillStyle = k <= 0 ? pal.primary : pal.muted;
-            ctx.globalAlpha = k <= 0 ? 0.88 : 0.55;
+            ctx.arc(bxPt, byPt, k <= 0 ? 1.7 : 1.4, 0, Math.PI * 2);
+            ctx.fillStyle = k <= 0 ? '#38bdf8' : pal.muted;
+            ctx.globalAlpha = k <= 0 ? 0.65 : 0.40;
             ctx.fill();
           }
         }
@@ -2266,17 +2342,27 @@
         ctx.fillStyle = pal.fail; ctx.fillText(msg, bx + 10, by + 17);
       }
 
-      // 4. Interactive Grabbable 3D Sculpt Control Handles + Axis Guide Rails + Live Value Tooltip
+      // 4. Interactive 3D Sculpt Control Handles: semi-translucent (0.36) until hovered or dragged (1.0)!
       if (showSculpt) {
         const handles = getSculptHandles();
-        for (const hdl of handles) {
+        // Draw non-hovered handles first, active/hovered handle on top so it's always crisp
+        const ordered = [...handles].sort((a, b) => {
+          const aHi = (activeHandle && activeHandle.id === a.id) || (hoveredHandle && hoveredHandle.id === a.id) ? 1 : 0;
+          const bHi = (activeHandle && activeHandle.id === b.id) || (hoveredHandle && hoveredHandle.id === b.id) ? 1 : 0;
+          return aHi - bHi;
+        });
+        for (const hdl of ordered) {
           const p = projectWorld(hdl.pos, lastVP, w, h);
           if (!p) continue;
           const isAct = activeHandle && activeHandle.id === hdl.id;
           const isHov = hoveredHandle && hoveredHandle.id === hdl.id;
+          const isFocus = isAct || isHov;
+
+          ctx.save();
+          ctx.globalAlpha = isFocus ? 1.0 : 0.36;
 
           // Draw physical motion axis guide rails when hovered or actively dragging!
-          if (isAct || isHov) {
+          if (isFocus) {
             for (const ax of hdl.axes) {
               const pa = projectWorld(add3(hdl.pos, sc3(ax.dir, -0.045)), lastVP, w, h);
               const pb = projectWorld(add3(hdl.pos, sc3(ax.dir,  0.045)), lastVP, w, h);
@@ -2289,62 +2375,93 @@
                 ctx.restore();
               }
             }
-          }
-
-          if (isAct || isHov) {
-            ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI*2);
+            ctx.beginPath(); ctx.arc(p.x, p.y, 12.5, 0, Math.PI*2);
             ctx.strokeStyle = isAct ? pal.warn : pal.primary;
             ctx.lineWidth = 1.8; ctx.stroke();
           }
 
-          ctx.beginPath(); ctx.arc(p.x, p.y, isAct ? 8.5 : 6.5, 0, Math.PI*2);
+          ctx.beginPath(); ctx.arc(p.x, p.y, isAct ? 8 : (isHov ? 7 : 5.5), 0, Math.PI*2);
           ctx.fillStyle = isAct ? pal.warn : pal.primary;
           ctx.fill();
-          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = isFocus ? 2 : 1.5; ctx.stroke();
 
-          const labelTxt = (isAct || isHov) ? hdl.valueText() : hdl.label;
-          ctx.font = '600 12px sans-serif';
+          const labelTxt = isFocus ? hdl.valueText() : hdl.label;
+          ctx.font = '600 11.5px sans-serif';
           const tw = ctx.measureText(labelTxt).width + 10;
-          const lx = p.x + 12 + tw > w ? p.x - tw - 12 : p.x + 12;
-          ctx.fillStyle = pal.card; ctx.globalAlpha = 0.90;
-          ctx.fillRect(lx, p.y - 9, tw, 18); ctx.globalAlpha = 1;
-          ctx.strokeStyle = isAct ? pal.warn : pal.border; ctx.lineWidth = 1;
+          const lx = p.x + 11 + tw > w ? p.x - tw - 11 : p.x + 11;
+          ctx.fillStyle = pal.card;
+          ctx.fillRect(lx, p.y - 9, tw, 18);
+          ctx.strokeStyle = isAct ? pal.warn : (isHov ? pal.primary : pal.border);
+          ctx.lineWidth = isFocus ? 1.25 : 1;
           ctx.strokeRect(lx, p.y - 9, tw, 18);
           ctx.fillStyle = pal.fg;
           ctx.fillText(labelTxt, lx + 5, p.y + 4);
+          ctx.restore();
         }
       }
     }
 
-    // ==================== RENDER LOOP (STUDIO + 6 3D CHAMBERS) ====================
+    // ==================== RENDER LOOP (STUDIO + 6 INTERACTIVE 3D CHAMBERS) ====================
     let lastFrameMs = 0;
     function buildChamberCards() {
       const grid = document.getElementById('view-matrix');
       grid.innerHTML = '';
       chamberSlots.clear();
+      chamberOrbits.clear();
       for (const id of ['calm_glide','headwind','tailwind','crosswind_gust','launch_turn','build_tolerance']) {
+        const co = { ...DEFAULT_CHAMBER_ORBIT, dragging: false, lx: 0, ly: 0 };
+        chamberOrbits.set(id, co);
+
         const card = document.createElement('article');
-        card.className = 'rounded-xl border border-[var(--border)] overflow-hidden flex flex-col cursor-pointer hover:border-[var(--primary)] transition';
-        card.title = 'Click to inspect in 3D Wind Tunnel';
+        card.className = 'rounded-xl border border-[var(--border)] overflow-hidden flex flex-col hover:border-[var(--primary)] transition';
         card.innerHTML = `
           <div class="bg-[var(--card)] px-2.5 py-1.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
             <div class="min-w-0">
               <div id="ct-${id}" class="text-xs font-semibold truncate">Loading…</div>
               <div id="cs-${id}" class="text-xs text-[var(--muted-foreground)] truncate">—</div>
             </div>
-            <span id="cst-${id}" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border shrink-0">…</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" id="crst-${id}" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-[11px] font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer" title="Reset 3D camera">↺</button>
+              <span id="cst-${id}" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border shrink-0">…</span>
+            </div>
           </div>
-          <div id="cslot-${id}" class="relative flex-1 min-h-[175px]">
+          <div id="cslot-${id}" class="relative flex-1 min-h-[175px] cursor-grab select-none" style="touch-action:none" title="Drag to orbit 3D view · Scroll to zoom · Double-click to reset">
             <canvas class="c2d-fb hidden absolute inset-0 w-full h-full pointer-events-none"></canvas>
+            <span class="pointer-events-none absolute right-2 bottom-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--card)] text-[var(--muted-foreground)] opacity-60">Drag to orbit</span>
           </div>
           <div class="bg-[var(--card)] px-2.5 py-1.5 border-t border-[var(--border)] flex items-baseline justify-between gap-2 font-mono">
             <span id="cm1-${id}" class="text-xs font-semibold">—</span>
             <span id="cm2-${id}" class="text-xs text-[var(--muted-foreground)]">—</span>
           </div>
         `;
-        card.addEventListener('click', () => setView('studio'));
+        const slot = card.querySelector(`#cslot-${id}`);
+        const rstBtn = card.querySelector(`#crst-${id}`);
+        const resetOrbit = () => { co.theta = DEFAULT_CHAMBER_ORBIT.theta; co.phi = DEFAULT_CHAMBER_ORBIT.phi; co.distMul = DEFAULT_CHAMBER_ORBIT.distMul; };
+        rstBtn.addEventListener('click', e => { e.stopPropagation(); resetOrbit(); });
+
+        slot.addEventListener('pointerdown', e => {
+          co.dragging = true; co.lx = e.clientX; co.ly = e.clientY;
+          slot.setPointerCapture(e.pointerId);
+          slot.style.cursor = 'grabbing';
+        });
+        slot.addEventListener('pointermove', e => {
+          if (!co.dragging) return;
+          const dx = e.clientX - co.lx, dy = e.clientY - co.ly;
+          co.lx = e.clientX; co.ly = e.clientY;
+          co.theta -= dx * 0.009;
+          co.phi = clamp(co.phi - dy * 0.009, 0.20, 1.48);
+        });
+        const endDrag = () => { co.dragging = false; slot.style.cursor = 'grab'; };
+        slot.addEventListener('pointerup', endDrag);
+        slot.addEventListener('pointercancel', endDrag);
+        slot.addEventListener('dblclick', resetOrbit);
+        slot.addEventListener('wheel', e => {
+          e.preventDefault();
+          co.distMul = clamp(co.distMul + e.deltaY * 0.0008, 0.45, 2.2);
+        }, { passive: false });
+
         grid.appendChild(card);
-        chamberSlots.set(id, card.querySelector(`#cslot-${id}`));
+        chamberSlots.set(id, slot);
       }
     }
 
@@ -2356,8 +2473,8 @@
 
       if (!paused) {
         simTime += dt;
-        if (autoOrbit && currentView === 'studio' && camPreset === 'free' && !orbit.dragging && !activeHandle) {
-          orbit.theta += dt * 0.28;
+        if (autoOrbit && currentView === 'studio' && !orbit.dragging && !activeHandle) {
+          orbit.theta += dt * 0.25;
         }
       }
       if (!latest) return;
@@ -2395,23 +2512,18 @@
 
         const asp = r.width / Math.max(1, r.height);
         const proj = m4Persp(38 * DEG, asp, 0.01, 20);
-        let eye, tgt = [0, 0, 0];
-        if (camPreset === 'top') eye = [0.001, 0.44 * (orbit.radius/0.48), 0.001];
-        // Side view faces nose LEFT so wind blows classic LEFT -> RIGHT matching the airfoil cross-section!
-        else if (camPreset === 'side') { eye = [0, 0.02, -0.44 * (orbit.radius/0.48)]; tgt = [0, 0.03, 0]; }
-        else if (camPreset === 'front') eye = [0.40 * (orbit.radius/0.48), 0.04, 0.001];
-        else eye = [
+        const tgt = [0, 0, 0];
+        const eye = [
           orbit.radius * Math.sin(orbit.phi) * Math.cos(orbit.theta),
           orbit.radius * Math.cos(orbit.phi),
           orbit.radius * Math.sin(orbit.phi) * Math.sin(orbit.theta)
         ];
-        const up = camPreset === 'top' ? [1, 0, 0] : [0, 1, 0];
-        const view = m4LookAt(eye, tgt, up);
+        const view = m4LookAt(eye, tgt, [0, 1, 0]);
         const vp = m4Mul(proj, view);
         lastVP = vp;
 
         const planeBuf = (!latest.ir.mat.brittle && latest.ir.tunnel.stressRatio > 0.72)
-          ? buildVolumetricAircraftBuffers(latest.ir, vizMode, true, simTime)
+          ? buildVolumetricAircraftBuffers(latest.ir, 'lift_stress', true, simTime)
           : cachedPlaneGL;
         const ov = buildWindTunnelOverlays(latest.ir, showFlow, showForces, simTime);
         lastOverlayAnchors = ov.anchors;
@@ -2445,7 +2557,7 @@
         }
       } else if (currentView === 'matrix') {
         if (!useMatrix2D && gl) gl.enable(gl.SCISSOR_TEST);
-        // Render ALL 6 Test Matrix Chambers in TRUE 3D with the actual solid multi-layer folded aircraft!
+        // Render ALL 6 Test Matrix Chambers in TRUE INTERACTIVE 3D with independent orbit/zoom!
         for (const chData of latest.chambers) {
           const slot = chamberSlots.get(chData.id);
           if (!slot || !chData.trajs.length || chData.trajs[0].length < 2) continue;
@@ -2467,14 +2579,21 @@
 
           const midX = 0.5 * (minX + maxX);
           const spanX = Math.max(6.2, (maxX - minX) * 1.18);
-          const dist = Math.max(6.8, spanX * 0.92);
+          const co = chamberOrbits.get(chData.id) || DEFAULT_CHAMBER_ORBIT;
+          const dist = Math.max(6.8, spanX * 0.92) * co.distMul;
+          const target = [midX, 0.85, 0];
+          const eye = [
+            target[0] + dist * Math.sin(co.phi) * Math.cos(co.theta),
+            Math.max(0.25, target[1] + dist * Math.cos(co.phi)),
+            target[2] + dist * Math.sin(co.phi) * Math.sin(co.theta)
+          ];
           const proj = m4Persp(40 * DEG, r.width / Math.max(1, r.height), 0.05, 90);
-          const view = m4LookAt([midX - dist*0.18, 3.0 + dist*0.24, dist*0.98], [midX, 0.85, 0], [0,1,0]);
+          const view = m4LookAt(eye, target, [0, 1, 0]);
           const vp = m4Mul(proj, view);
           const ident = m4Identity();
           const floorLines = buildCorridorFloor(maxX);
 
-          // 3D Flight paths + animated wind streaks
+          // 3D Flight paths + calm wind streaks
           const pathLines = [];
           const mainCol = chData.status==='pass' ? [0.12,0.74,0.44,0.92] : chData.status==='warn' ? [0.90,0.58,0.12,0.92] : [0.90,0.26,0.24,0.92];
           chData.trajs.forEach((tr, ti) => {
@@ -2485,11 +2604,11 @@
           });
           const [wx, wy] = chData.wind;
           if (Math.hypot(wx, wy) > 0.2) {
-            const ph = (simTime * 0.9) % 1;
+            const ph = (simTime * 0.42) % 1;
             for (let i = 0; i < 6; i++) {
               const bx = ((i/6 + (wx>0?ph:wx<0?-ph:0) + 1) % 1) * maxX;
               const by = 0.8 + (i%3)*0.55, bz = ((i%2)*2 - 1) * 1.1;
-              pushLine(pathLines, [bx, by, bz], [bx + wx*0.55, by, bz + wy*0.55], [0.24, 0.58, 0.96, 0.50]);
+              pushLine(pathLines, [bx, by, bz], [bx + wx*0.55, by, bz + wy*0.55], [0.24, 0.64, 0.92, 0.38]);
             }
           }
 
@@ -2836,7 +2955,7 @@
         body = renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: true, showReflex: true, showCanards: true }).svg;
       }
 
-      return `<svg viewBox="0 0 ${W} ${H}" class="w-full max-w-[230px] h-auto" role="img" aria-label="${phase} step ${stepIdx}">${arrowDef}<g filter="url(#p-sh-${phase}-${stepIdx})">${body}</g></svg>`;
+      return `<svg viewBox="0 0 ${W} ${H}" class="w-full max-w-[260px] h-auto" role="img" aria-label="${phase} step ${stepIdx}">${arrowDef}<g filter="url(#p-sh-${phase}-${stepIdx})">${body}</g></svg>`;
     }
 
     function renderOrigamiView() {
@@ -2846,7 +2965,7 @@
       const rep = ir.origamiReport;
       const pal = getTheme();
 
-      // Unfoldable Diagnostic Banner + Actionable Fixes + 1-Click Auto-Fix Button!
+      // Unfoldable Diagnostic Banner + Actionable Fixes + Deterministic Tool-Icon Auto-Fix Button
       const issuesHtml = rep.issues && rep.issues.length ? `
         <div class="bg-[var(--card)] border-2 rounded-xl p-4 space-y-2.5" style="border-color:var(--error)">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2854,9 +2973,9 @@
               <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold" style="background:var(--error);color:#ffffff">✕ Unfoldable from 1 Sheet</span>
               <h3 class="text-sm font-semibold">Origami Geometric / Physical Constraint Violation</h3>
             </div>
-            <button type="button" id="origami-autofix-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-sm" style="background:var(--primary);color:var(--primary-foreground)">✨ Auto-Fix for Origami</button>
+            <button type="button" id="origami-autofix-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-sm" style="background:var(--primary);color:var(--primary-foreground)">${TOOL_ICON_SVG}<span>Auto-Fix for Origami</span></button>
           </div>
-          <div class="space-y-2">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
             ${rep.issues.map(it => `
               <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs space-y-1">
                 <div class="font-semibold" style="color:var(--error)">• ${it.title}</div>
@@ -2870,11 +2989,11 @@
       if (!rep.is_origami_mode) {
         const simSvg = renderExactSimulatedPlanform(ir, pal, { W: 230, H: 240, showWinglets: true, showReflex: true, showCanards: true }).svg;
         box.innerHTML = `
-          <div class="max-w-2xl mx-auto space-y-3">
+          <div class="max-w-4xl mx-auto space-y-3">
             ${issuesHtml}
-            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 grid grid-cols-1 sm:grid-cols-[220px_1fr] items-center gap-4">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 grid grid-cols-1 sm:grid-cols-[240px_1fr] items-center gap-5">
               <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 grid place-items-center">
-                <svg viewBox="0 0 230 240" class="w-full max-w-[200px] h-auto">${simSvg}</svg>
+                <svg viewBox="0 0 230 240" class="w-full max-w-[210px] h-auto">${simSvg}</svg>
               </div>
               <div class="space-y-2">
                 <h2 class="text-base font-semibold">Current 3D Sandbox Design</h2>
@@ -2898,7 +3017,7 @@
       const afterSvg = renderOrigamiStepDiagram(curStep, activeFoldStep, 'after', spec, rep, ir);
 
       const asp = rep.is_landscape ? (rep.sheet_length_mm / rep.sheet_width_mm) : (rep.sheet_width_mm / rep.sheet_length_mm);
-      const svgW = 240, svgH = clamp(Math.round(svgW / asp), 165, 320), pad = 22, dw = svgW-pad*2, dh = svgH-pad*2;
+      const svgW = 240, svgH = clamp(Math.round(svgW / asp), 175, 330), pad = 22, dw = svgW-pad*2, dh = svgH-pad*2;
       const creaseLines = rep.creases.map(c => {
         const s = stM[c.fold], op = c.step===activeFoldStep?1:c.step<activeFoldStep?0.58:0.22;
         return `<line x1="${(pad+c.x1*dw).toFixed(1)}" y1="${(pad+c.y1*dh).toFixed(1)}" x2="${(pad+c.x2*dw).toFixed(1)}" y2="${(pad+c.y2*dh).toFixed(1)}" stroke="${s.c}" stroke-width="${c.step===activeFoldStep?2.6:1.4}" stroke-dasharray="${s.d}" stroke-opacity="${op}" stroke-linecap="round"/>`;
@@ -2906,73 +3025,86 @@
 
       const stepsHtml = rep.steps.map(s => {
         const m = stM[s.fold], act = s.step === activeFoldStep;
-        return `<button type="button" data-fs="${s.step}" class="fs-btn w-full text-left p-2.5 rounded-lg border flex gap-2.5 items-start cursor-pointer ${act?'border-[var(--primary)] bg-[var(--background)]':'border-[var(--border)]'}"><span class="w-6 h-6 rounded-full border border-[var(--border)] grid place-items-center font-mono text-xs font-semibold shrink-0">${s.step}</span><span class="flex-1"><span class="flex justify-between gap-2"><strong class="text-xs">${s.title}</strong><span class="text-xs font-mono" style="color:${m.c}">${m.l}</span></span><span class="block text-xs text-[var(--muted-foreground)] mt-0.5">${s.instruction}</span></span></button>`;
+        return `<button type="button" data-fs="${s.step}" class="fs-btn w-full text-left p-2.5 rounded-lg border flex gap-2.5 items-start cursor-pointer transition ${act?'border-[var(--primary)] bg-[var(--background)] shadow-sm':'border-[var(--border)] hover:border-[var(--primary)]'}"><span class="w-6 h-6 rounded-full border border-[var(--border)] grid place-items-center font-mono text-xs font-semibold shrink-0" ${act?`style="background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)"`:''}>${s.step}</span><span class="flex-1 min-w-0"><span class="flex items-center justify-between gap-2"><strong class="text-xs truncate">${s.title}</strong><span class="text-[11px] font-mono shrink-0" style="color:${m.c}">${m.l}</span></span><span class="block text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${s.instruction}</span></span></button>`;
       }).join('');
 
       const isFinalStep = activeFoldStep === rep.steps.length;
-      const budgetNote = `Sheet budget: ${Math.round(rep.req_half_w_mm)} / ${Math.round(rep.avail_half_w_mm)} mm half-sheet (${rep.is_landscape ? 'Landscape' : 'Portrait'})`;
+      const budgetNote = `${Math.round(rep.req_half_w_mm)} / ${Math.round(rep.avail_half_w_mm)} mm half-sheet (${rep.is_landscape ? 'Landscape' : 'Portrait'})`;
 
+      // Clean Dedicated 3-Column Origami Workspace:
+      // Left = Folding Steps | Center = Master Crease Map | Right = Before -> After Diagrams
       box.innerHTML = `
-        <div class="space-y-3">
+        <div class="space-y-3 h-full flex flex-col">
           ${issuesHtml}
-          <!-- Main Before -> After Illustrated Fold Viewer -->
-          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border border-[var(--border)]">Step ${activeFoldStep} / ${rep.steps.length}</span>
-                  <h2 class="text-sm font-semibold">${curStep.title}</h2>
-                  <span class="text-xs font-mono font-semibold" style="color:${curStyle.c}">${curStyle.l}</span>
-                </div>
-                <p class="text-xs text-[var(--muted-foreground)] mt-1">${curStep.instruction} <span class="font-mono">(Landmark: ${curStep.landmark})</span></p>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <button type="button" id="fs-prev" ${activeFoldStep<=1?'disabled':''} class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-medium disabled:opacity-40 cursor-pointer">← Prev</button>
-                <button type="button" id="fs-next" ${activeFoldStep>=rep.steps.length?'disabled':''} class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-medium disabled:opacity-40 cursor-pointer">Next →</button>
+          <div class="grid grid-cols-1 lg:grid-cols-[290px_260px_minmax(0,1fr)] xl:grid-cols-[320px_285px_minmax(0,1fr)] gap-3 flex-1 items-start">
+            <!-- Column 1 (Left): Clear Folding Steps -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5 lg:max-h-[calc(100vh-88px)] lg:overflow-y-auto">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Folding Steps</h3>
                 <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable?'pass':'fail')}">${rep.is_foldable?'✓ Foldable':'✕ Unfoldable'}</span>
               </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-3">
-              <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 flex flex-col items-center gap-1.5">
-                <span class="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Before (Fold Along Dashed Line)</span>
-                ${beforeSvg}
-              </div>
-              <div class="text-center font-mono text-lg text-[var(--muted-foreground)] select-none" aria-hidden="true">→</div>
-              <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 flex flex-col items-center gap-1.5">
-                <span class="text-xs font-mono font-semibold uppercase tracking-wider" style="color:${pal.pass}">${isFinalStep ? 'After (Exact Final Aircraft Match)' : 'After (Resulting Shape)'}</span>
-                ${afterSvg}
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-3">
-              <input id="fs-range" type="range" min="1" max="${rep.steps.length}" value="${activeFoldStep}" class="flex-1 min-w-[140px]" />
-              <span class="text-xs font-mono text-[var(--muted-foreground)]">${budgetNote} · ${rep.sheet_label}</span>
-            </div>
-          </div>
-
-          <!-- Step List + Master Flat-Sheet Crease Map -->
-          <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_270px] gap-3">
-            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
-              <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">All Folding Steps</h3>
               ${rep.warnings.map(w=>`<div class="p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs">▲ ${w}</div>`).join('')}
               <div class="space-y-2">${stepsHtml}</div>
             </div>
-            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
-              <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Master Crease Map</h3>
-              <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-2.5 grid place-items-center">
-                <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full max-w-[220px] h-auto">
+
+            <!-- Column 2 (Middle): Master Flat-Sheet Crease Map -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Master Crease Map</h3>
+                <span class="text-xs font-mono text-[var(--muted-foreground)]">${rep.sheet_label}</span>
+              </div>
+              <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 grid place-items-center">
+                <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full max-w-[235px] h-auto">
                   <rect x="${pad}" y="${pad}" width="${dw}" height="${dh}" rx="2" fill="${sheetFill}" stroke="${sheetStroke}" stroke-width="1.5"/>
                   <text x="${svgW/2}" y="${pad-7}" text-anchor="middle" fill="${pal.muted}" font-size="12" font-family="monospace">NOSE</text>
                   <text x="${svgW/2}" y="${svgH-5}" text-anchor="middle" fill="${pal.muted}" font-size="12" font-family="monospace">TAIL</text>
                   ${creaseLines}
                 </svg>
               </div>
-              <div class="flex flex-wrap gap-2 text-xs text-[var(--muted-foreground)]">
+              <div class="grid grid-cols-2 gap-1.5 text-xs text-[var(--muted-foreground)]">
                 <span><strong style="color:${pal.primary}">---</strong> Valley</span>
                 <span><strong style="color:${pal.fail}">-·-</strong> Mountain</span>
                 <span><strong style="color:${pal.warn}">···</strong> Reverse</span>
                 <span><strong style="color:${pal.pass}">—</strong> Lock</span>
+              </div>
+              <div class="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--muted-foreground)]">
+                Sheet budget: ${budgetNote}
+              </div>
+            </div>
+
+            <!-- Column 3 (Right): Large Before -> After Fold Diagrams -->
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border border-[var(--border)]">Step ${activeFoldStep} / ${rep.steps.length}</span>
+                    <h2 class="text-sm font-semibold">${curStep.title}</h2>
+                    <span class="text-xs font-mono font-semibold" style="color:${curStyle.c}">${curStyle.l}</span>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-1">${curStep.instruction} <span class="font-mono">(Landmark: ${curStep.landmark})</span></p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" id="fs-prev" ${activeFoldStep<=1?'disabled':''} class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-medium disabled:opacity-40 cursor-pointer">← Prev</button>
+                  <button type="button" id="fs-next" ${activeFoldStep>=rep.steps.length?'disabled':''} class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-medium disabled:opacity-40 cursor-pointer">Next →</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-3">
+                <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center gap-2">
+                  <span class="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Before</span>
+                  ${beforeSvg}
+                </div>
+                <div class="text-center font-mono text-xl text-[var(--muted-foreground)] select-none" aria-hidden="true">→</div>
+                <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center gap-2">
+                  <span class="text-xs font-mono font-semibold uppercase tracking-wider" style="color:${pal.pass}">${isFinalStep ? 'After (Final Match)' : 'After'}</span>
+                  ${afterSvg}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-3 pt-1">
+                <span class="text-xs font-mono text-[var(--muted-foreground)]">Step</span>
+                <input id="fs-range" type="range" min="1" max="${rep.steps.length}" value="${activeFoldStep}" class="flex-1 min-w-[120px]" />
+                <span class="text-xs font-mono text-[var(--muted-foreground)]">${activeFoldStep} / ${rep.steps.length}</span>
               </div>
             </div>
           </div>
@@ -2988,8 +3120,8 @@
 
     function recompute() {
       latest = evaluateAll(spec, wtSpeed, wtAlphaDeg);
-      cachedPlaneGL = buildVolumetricAircraftBuffers(latest.ir, vizMode, true, simTime);
-      cachedFlightPlaneGL = buildVolumetricAircraftBuffers(latest.ir, 'paper', true, 0);
+      cachedPlaneGL = buildVolumetricAircraftBuffers(latest.ir, 'lift_stress', true, simTime);
+      cachedFlightPlaneGL = buildVolumetricAircraftBuffers(latest.ir, 'lift_stress', true, 0);
 
       const ir = latest.ir, d = ir.derivs, t = ir.tunnel, eb = latest.bounds, rep = ir.origamiReport;
       document.getElementById('mass-readout').textContent = `${(ir.mass.massKg*1000).toFixed(1)} g`;
@@ -3047,7 +3179,7 @@
         [rep.is_foldable?'pass':'fail', rep.is_foldable ? `✓ ${rep.fold_count} folds` : '✕ Unfoldable']
       ].map(([s,txt]) => `<span class="px-2 py-0.5 rounded-full text-xs font-mono border" style="${statusStyle(s)}">${txt}</span>`).join('');
 
-      // Highlight Unfoldable Designs right in the Details Sidebar + 1-Click Auto-Fix!
+      // Highlight Unfoldable Designs right in the Details Sidebar + Deterministic Tool-Icon Auto-Fix!
       const fBox = document.getElementById('foldability-box');
       if (rep.issues && rep.issues.length > 0) {
         fBox.classList.remove('hidden');
@@ -3059,7 +3191,7 @@
             </div>
             ${rep.issues.map(it => `<div class="text-xs leading-snug"><strong class="text-[var(--foreground)]">${it.title}:</strong> <span class="text-[var(--muted-foreground)]">${it.fix}</span></div>`).join('')}
             <div class="flex items-center gap-1.5 pt-1">
-              <button type="button" id="rail-autofix-btn" class="flex-1 px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer" style="background:var(--primary);color:var(--primary-foreground)">✨ Auto-Fix for Origami</button>
+              <button type="button" id="rail-autofix-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer" style="background:var(--primary);color:var(--primary-foreground)">${TOOL_ICON_SVG}<span>Auto-Fix for Origami</span></button>
               <button type="button" id="rail-open-origami" class="px-2 py-1.5 rounded border border-[var(--border)] text-xs cursor-pointer">Details</button>
             </div>
           </div>`;
@@ -3088,17 +3220,28 @@
 
     function setView(view) {
       currentView = view;
+      const isOrig = view === 'origami';
       document.querySelectorAll('.view-tab').forEach(b => {
         const a = b.dataset.view === view;
         b.classList.toggle('active-pill', a);
         b.classList.toggle('text-[var(--muted-foreground)]', !a);
       });
+      // Dedicated full-width Origami workspace: hide side control & telemetry rails!
+      const grid = document.getElementById('studio-grid');
+      const leftRail = document.getElementById('left-rail');
+      const rightRail = document.getElementById('right-rail');
+      const glCanvas = document.getElementById('webgl-canvas');
+      if (leftRail) leftRail.classList.toggle('hidden', isOrig);
+      if (rightRail) rightRail.classList.toggle('hidden', isOrig);
+      if (glCanvas) glCanvas.classList.toggle('hidden', isOrig);
+      if (grid) grid.classList.toggle('lg:grid-cols-[258px_minmax(0,1fr)_274px]', !isOrig);
+
       document.getElementById('view-studio').classList.toggle('hidden', view !== 'studio');
       document.getElementById('view-studio').classList.toggle('flex', view === 'studio');
       document.getElementById('view-matrix').classList.toggle('hidden', view !== 'matrix');
       document.getElementById('view-matrix').classList.toggle('grid', view === 'matrix');
-      document.getElementById('view-origami').classList.toggle('hidden', view !== 'origami');
-      if (view === 'origami') renderOrigamiView();
+      document.getElementById('view-origami').classList.toggle('hidden', !isOrig);
+      if (isOrig) renderOrigamiView();
     }
 
     function init() {
@@ -3142,16 +3285,8 @@
       document.getElementById('close-bounds').addEventListener('click', () => dlg.close());
       dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
-      document.querySelectorAll('.cam-btn').forEach(b => b.addEventListener('click', () => {
-        camPreset = b.dataset.cam;
-        document.querySelectorAll('.cam-btn').forEach(x => { x.classList.toggle('active-pill', x===b); x.classList.toggle('text-[var(--muted-foreground)]', x!==b); });
-      }));
-
-      document.querySelectorAll('.viz-btn').forEach(b => b.addEventListener('click', () => {
-        vizMode = b.dataset.viz;
-        document.querySelectorAll('.viz-btn').forEach(x => { x.classList.toggle('active-pill', x===b); x.classList.toggle('text-[var(--muted-foreground)]', x!==b); });
-        if (latest) cachedPlaneGL = buildVolumetricAircraftBuffers(latest.ir, vizMode, true, simTime);
-      }));
+      const resetCam = () => { orbit.theta = DEFAULT_ORBIT.theta; orbit.phi = DEFAULT_ORBIT.phi; orbit.radius = DEFAULT_ORBIT.radius; };
+      document.getElementById('reset-cam-btn').addEventListener('click', resetCam);
 
       document.getElementById('chk-slice').addEventListener('change', e => {
         showSlice = e.target.checked;
@@ -3179,16 +3314,24 @@
         document.getElementById('wt-slice-val').textContent = `${slicePct}%`;
       });
 
-      // Interactive Screen-Projected 3D Control-Handle Dragging + Hover Guides + 3D Orbit
+      // Interactive Screen-Projected 3D Control-Handle Dragging + Hover Solidification + 3D Orbit
       const hud = document.getElementById('hud-canvas');
       const findHitHandle = (mx, my, w, h) => {
         if (!showSculpt) return null;
-        let best = null, bestD = 18;
+        let best = null, bestD = 22;
+        const ctx = hud.getContext('2d');
+        ctx.font = '600 11.5px sans-serif';
         for (const hdl of getSculptHandles()) {
           const p = projectWorld(hdl.pos, lastVP, w, h);
           if (!p) continue;
           const d = Math.hypot(p.x - mx, p.y - my);
-          if (d < bestD) { best = hdl; bestD = d; }
+          if (d < bestD) { best = hdl; bestD = d; continue; }
+          // Also allow hovering over the handle's semi-translucent label pill!
+          const tw = ctx.measureText(hdl.label).width + 10;
+          const lx = p.x + 11 + tw > w ? p.x - tw - 11 : p.x + 11;
+          if (mx >= lx - 2 && mx <= lx + tw + 2 && my >= p.y - 11 && my <= p.y + 11) {
+            best = hdl; bestD = 0;
+          }
         }
         return best;
       };
@@ -3225,10 +3368,6 @@
         }
         if (orbit.dragging) {
           orbit.lx = e.clientX; orbit.ly = e.clientY;
-          if (camPreset !== 'free') {
-            camPreset = 'free';
-            document.querySelectorAll('.cam-btn').forEach(x => { x.classList.toggle('active-pill', x.dataset.cam==='free'); x.classList.toggle('text-[var(--muted-foreground)]', x.dataset.cam!=='free'); });
-          }
           orbit.theta -= dx * 0.008;
           orbit.phi = clamp(orbit.phi - dy * 0.008, 0.18, Math.PI - 0.18);
           return;
@@ -3243,6 +3382,10 @@
       });
       hud.addEventListener('pointerleave', () => {
         if (!activeHandle) hoveredHandle = null;
+      });
+      hud.addEventListener('dblclick', e => {
+        const r = hud.getBoundingClientRect();
+        if (!findHitHandle(e.clientX - r.left, e.clientY - r.top, r.width, r.height)) resetCam();
       });
       hud.addEventListener('wheel', e => {
         e.preventDefault();
