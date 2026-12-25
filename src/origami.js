@@ -3,8 +3,8 @@
  * parametric SVG diagram generators (Master Crease Map + Before/After steps).
  */
 
-import { clamp } from './math.js';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js';
+import { clamp } from './math.js?v=20261225-7';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261225-7';
 
 const LANDMARKS = Object.freeze([
   [0.25, '1/4 sheet'],
@@ -71,7 +71,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
   const p = spec.origami;
   const isLandscape = p.family === 'b2';
   const availHalfW = (isLandscape ? sl : sw) * 0.5;
-  const isInboardTail = p.family === 'f117' || p.family === 'f22';
+  const isInboardTail = p.family === 'f117' || p.family === 'f22' || p.family === 'sr71';
   const tipFoldWidth = isInboardTail ? p.winglet_height_mm * ORIGAMI_LIMITS.inboardTailFactor : p.winglet_height_mm;
   const requiredHalfW = p.keel_depth_mm + halfSpanMm + tipFoldWidth;
 
@@ -160,10 +160,19 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
 
   const yN = clamp(effNose, 0.18, 0.72);
   const edgeLenMm = isLandscape ? sw : sl;
+  const noseTitle = p.family === 'f117'
+    ? '67.5° Faceted Stealth Nose'
+    : p.family === 'b2'
+    ? '33° Flying-Wing Leading Edge'
+    : p.family === 'sr71'
+    ? 'Mach 3 Blended Chine Nose'
+    : p.family === 'shuttle'
+    ? 'Blunt Hypersonic Nose Fold'
+    : 'Primary Nose Folds';
   steps.push({
     step: 2,
     kind: 'nose',
-    title: p.family === 'f117' ? '67.5° Faceted Stealth Nose' : p.family === 'b2' ? '33° Flying-Wing Leading Edge' : 'Primary Nose Folds',
+    title: noseTitle,
     instruction: `Fold both top corners to the centerline (${noseLandmark}, ${Math.round(yN * edgeLenMm)} mm down edge).`,
     fold: 'valley',
     landmark: noseLandmark,
@@ -188,10 +197,18 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     sn++;
   }
 
-  if (p.sweep_deg > 50 || p.family === 'f117' || p.family === 'concorde' || p.family === 'f22') {
+  if (p.sweep_deg > 50 || p.sweep_deg < 0 || ['f117', 'concorde', 'f22', 'sr71', 'typhoon', 'x29', 'shuttle'].includes(p.family)) {
     const yW = Math.min(0.92, yN + 0.24);
     const taperTitle = p.family === 'concorde'
       ? 'Ogival Double-Delta Taper'
+      : p.family === 'shuttle'
+      ? '81°/45° Double-Delta Wing Fold'
+      : p.family === 'sr71'
+      ? '60° Chine Delta & Nacelle Pleats'
+      : p.family === 'x29'
+      ? 'Forward-Swept Wing Pleat'
+      : p.family === 'typhoon'
+      ? '53° Cropped Delta Wing Fold'
       : p.family === 'f22'
       ? '42° Clipped-Tip Wing Taper'
       : 'Leading-Edge Sweep Taper';
@@ -199,7 +216,9 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
       step: sn,
       kind: 'taper',
       title: taperTitle,
-      instruction: `Fold outer leading edges inward to set the exact ${Math.round(p.sweep_deg)}° sweep angle.`,
+      instruction: p.sweep_deg < 0
+        ? `Pleat-fold the outer wing roots forward to set the ${Math.round(p.sweep_deg)}° forward sweep angle.`
+        : `Fold outer leading edges inward to set the exact ${Math.round(p.sweep_deg)}° sweep angle.`,
       fold: 'valley',
       landmark: `${Math.round(p.sweep_deg)}° sweep`,
     });
@@ -215,10 +234,10 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     steps.push({
       step: sn,
       kind: 'sawtooth',
-      title: p.family === 'b2' ? 'Double-W Sawtooth Trailing Edge' : 'Stealth Sawtooth Notch',
+      title: p.family === 'b2' ? 'Double-W Sawtooth Trailing Edge' : 'Stealth W-Chevron Trailing Notch',
       instruction: p.family === 'b2'
-        ? 'Inside-reverse-fold the 4-peak double-W trailing edge parallel to the 33° leading edge.'
-        : 'Inside-reverse-fold the aft trailing notches into the stealth planform.',
+        ? 'Inside-reverse-fold the parallel ±33° double-W sawtooth trailing edge across both wings.'
+        : 'Inside-reverse-fold the aft W-chevron trailing notches into the stealth planform.',
       fold: 'reverse',
       landmark: `${Math.round(p.trailing_sawtooth * 100)}% notch`,
     });
@@ -273,12 +292,14 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
       ? 'Butterfly Canted V-Tail'
       : p.family === 'f22'
       ? 'Twin 27.5° Canted Tails & Stabilators'
+      : p.family === 'sr71'
+      ? 'Twin Inward-Canted Nacelle Rudders'
       : 'Wingtip Stabilizers';
     steps.push({
       step: sn,
       kind: 'winglets',
       title: tailTitle,
-      instruction: `Fold vertical stabilizers up ${Math.round(p.winglet_height_mm)} mm at ${Math.round(p.winglet_cant_deg)}° outward cant.`,
+      instruction: `Fold vertical stabilizers up ${Math.round(p.winglet_height_mm)} mm at ${Math.round(p.winglet_cant_deg)}° ${p.winglet_cant_deg < 0 ? 'inward' : 'outward'} cant.`,
       fold: 'valley',
       landmark: `${Math.round(p.winglet_height_mm)} mm @ ${Math.round(p.winglet_cant_deg)}°`,
     });
@@ -300,7 +321,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     });
   }
 
-  if (p.family === 'f117' || p.family === 'b2') {
+  if (p.family === 'f117' || p.family === 'b2' || p.family === 'x29') {
     warnings.push('Authentic FBW jet: unaugmented flight exhibits pitch/yaw divergence while remaining foldable from one sheet.');
   }
 
@@ -382,7 +403,7 @@ export function autoFixOrigami(spec) {
   // 7. Project onto the sheet-width conservation half-space with minimal planform change
   const isLandscape = p.family === 'b2';
   const availHalfW = (isLandscape ? sheet.lengthMm : sheet.widthMm) * 0.5;
-  const isInboardTail = p.family === 'f117' || p.family === 'f22';
+  const isInboardTail = p.family === 'f117' || p.family === 'f22' || p.family === 'sr71';
   const tipMult = isInboardTail ? ORIGAMI_LIMITS.inboardTailFactor : 1.0;
   const budget = availHalfW - ORIGAMI_LIMITS.autoFixMarginMm;
   const curSpanMm = availHalfW * clamp(p.wing_span_ratio, ob.wing_span_ratio[0], ob.wing_span_ratio[1]);
@@ -504,7 +525,7 @@ export function renderOrigamiStepDiagram(stepObj, stepIdx, phase, spec, rep, ir,
 
   const kind = stepObj.kind;
   const hasLock = p.nose_lock_layers > 0;
-  const hasTaper = p.sweep_deg > 50 || p.family === 'f117' || p.family === 'concorde' || p.family === 'f22';
+  const hasTaper = p.sweep_deg > 50 || p.sweep_deg < 0 || ['f117', 'concorde', 'f22', 'sr71', 'typhoon', 'x29', 'shuttle'].includes(p.family);
   const hasSaw = p.trailing_sawtooth > 0.20;
 
   const flatSheet = `<rect x="${xL}" y="${yT}" width="${w}" height="${h}" rx="2" fill="${front}" stroke="${stroke}" stroke-width="1.6"/>`;

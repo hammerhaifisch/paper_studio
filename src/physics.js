@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js';
-import { buildOrigamiReport, snapLandmark } from './origami.js';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-7';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-7';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-7';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (VLM linear lift + Polhamus
@@ -69,12 +69,19 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
     sawVal = clamp(p.trailing_sawtooth, ob.trailing_sawtooth[0], ob.trailing_sawtooth[1]);
     const spanRatio = clamp(p.wing_span_ratio, ob.wing_span_ratio[0], ob.wing_span_ratio[1]);
 
-    // Landscape orientation for wide B-2 flying wing; portrait for standard and delta silhouettes
+    // Landscape orientation for wide B-2 flying wing; portrait for standard, delta, and forward-swept silhouettes
     if (p.family === 'b2') {
-      length = clamp(sw * (0.58 - 0.05 * effNose), 0.10, 0.19);
       halfSpan = clamp(0.5 * sl * spanRatio, 0.06, 0.145);
-    } else if (p.family === 'f117' || p.family === 'f22') {
+      // Authentic ~2.4:1 span-to-length B-2A Spirit flying-wing proportion
+      length = clamp((halfSpan * 2) / 2.38, 0.095, 0.142);
+    } else if (p.family === 'f117' || p.family === 'f22' || p.family === 'typhoon' || p.family === 'x29') {
       length = clamp(sl * (0.82 - lockShort), 0.17, 0.26);
+      halfSpan = clamp(0.5 * sw * spanRatio, 0.038, 0.105);
+    } else if (p.family === 'sr71') {
+      length = clamp(sl * (0.88 - lockShort), 0.18, 0.275);
+      halfSpan = clamp(0.5 * sw * spanRatio, 0.038, 0.105);
+    } else if (p.family === 'shuttle') {
+      length = clamp(sl * (0.80 - lockShort), 0.16, 0.255);
       halfSpan = clamp(0.5 * sw * spanRatio, 0.038, 0.105);
     } else if (p.family === 'floater') {
       length = clamp(sl * (0.76 - lockShort), 0.15, 0.25);
@@ -85,7 +92,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
     }
 
     const y0 = 0.0022, y1 = halfSpan * 0.48, y2 = halfSpan;
-    noseLayers = p.family === 'f117'
+    noseLayers = (p.family === 'f117' || p.family === 'x29')
       ? 2.0 + p.nose_lock_layers * 2.2
       : p.family === 'b2'
       ? 2.2 + p.nose_lock_layers * 1.8
@@ -95,62 +102,106 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
     wingLayers = 0.5 * (innerL + outerL);
 
     if (p.family === 'b2') {
-      // B-2A Spirit: straight swept leading edge + 4-segment double-W sawtooth trailing edge
+      // B-2A Spirit: straight 33° swept leading edge + authentic 4-segment per-side parallel ±33° double-W sawtooth TE
+      const b2SweepR = Math.max(15 * DEG, sweepR);
+      const tanS = Math.tan(b2SweepR);
       xLe0 = 0;
-      const yA = halfSpan * 0.24, yB = halfSpan * 0.56, yC = halfSpan;
-      const xLeA = yA * Math.tan(sweepR), xLeB = yB * Math.tan(sweepR), xLeC = yC * Math.tan(sweepR);
-      const zA = yA * Math.tan(dihedR), zB = yB * Math.tan(dihedR), zC = yC * Math.tan(dihedR);
-      const teDepth = length * 0.88;
-      const tooth = length * 0.28 * sawVal;
-      const xTeRoot = teDepth;
-      const xTeA = Math.max(xLeA + 0.038, teDepth - tooth);
-      const xTeB = Math.max(xLeB + 0.042, xLeB + 0.056 + 0.18 * tooth);
-      const xTeC = Math.max(xLeC + 0.026, xLeC + 0.032);
-      xLe1 = xLeB; xLe2 = xLeC; xTe0 = xTeRoot; xTe1 = xTeB; xTe2 = xTeC; z1 = zB; z2 = zC;
+      const yA = halfSpan * 0.18, yB = halfSpan * 0.36, yC = halfSpan * 0.54, yD = halfSpan;
+      const xLeA = yA * tanS, xLeB = yB * tanS, xLeC = yC * tanS, xLeD = yD * tanS;
+      const zA = yA * Math.tan(dihedR), zB = yB * Math.tan(dihedR), zC = yC * Math.tan(dihedR), zD = yD * Math.tan(dihedR);
+
+      // Wingtips trail furthest aft; inner 4 segments zigzag strictly parallel to ±sweep angle
+      const tipChord = Math.max(0.022, length * 0.23);
+      const xTeD = xLeD + tipChord;
+      const xTeC_saw = Math.max(xLeC + 0.024, xTeD - (yD - yC) * tanS);
+      const xTeB_saw = Math.max(xLeB + 0.028, xTeC_saw + (yC - yB) * tanS * 1.08);
+      const xTeA_saw = Math.max(xLeA + 0.026, xTeB_saw - (yB - yA) * tanS * 1.05);
+      const xTe0_saw = Math.max(0.045, xTeA_saw + (yA - y0) * tanS * 1.15);
+
+      const xTePlain = Math.max(xLeD + 0.022, length * 0.88);
+      const lerp = (a, b) => a + (b - a) * sawVal;
+      const xTeRoot = lerp(xTePlain, xTe0_saw);
+      const xTeA = lerp(xTePlain, xTeA_saw);
+      const xTeB = lerp(xTePlain, xTeB_saw);
+      const xTeC = lerp(xTePlain, xTeC_saw);
+      const xTeTip = lerp(xTePlain, xTeD);
+      xLe1 = xLeB; xLe2 = xLeD; xTe0 = xTeRoot; xTe1 = xTeB; xTe2 = xTeTip; z1 = zB; z2 = zD;
 
       for (const side of [1, -1]) {
+        // Blended dorsal cockpit hump & buried S-duct nacelle fairings
         quads.push({
-          role: 'nose_fold', le_in: [0.008, side * 0.001, 0.009], te_in: [xTeRoot * 0.86, side * 0.001, 0.002],
-          le_out: [xLeA * 0.95, side * yA * 0.72, zA + 0.002], te_out: [xTeA * 0.92, side * yA * 0.72, zA + 0.001],
-          layers: noseLayers, camber: wingCam * 0.6, elevRad: 0, span0: 0, span1: 0.22, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [0.004, side * 0.001, 0.004], te_in: [xTeRoot * 0.86, side * 0.001, 0.005],
+          le_out: [xLeA * 0.92, side * yA * 0.78, zA + 0.003], te_out: [xTeA * 0.88, side * yA * 0.78, zA + 0.002],
+          layers: noseLayers, camber: 0.015, elevRad: 0, span0: 0, span1: 0.16, side,
         });
-        quads.push({ role: 'wing', le_in: [xLe0, side * y0, 0], te_in: [xTeRoot, side * y0, 0], le_out: [xLeA, side * yA, zA], te_out: [xTeA, side * yA, zA], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.01, span1: 0.24, side });
-        quads.push({ role: 'wing', le_in: [xLeA, side * yA, zA], te_in: [xTeA, side * yA, zA], le_out: [xLeB, side * yB, zB], te_out: [xTeB, side * yB, zB], layers: Math.max(1.5, innerL * 0.7), camber: wingCam * 0.85, elevRad: elevDeg * DEG, span0: 0.24, span1: 0.56, side });
-        quads.push({ role: 'wing', le_in: [xLeB, side * yB, zB], te_in: [xTeB, side * yB, zB], le_out: [xLeC, side * yC, zC], te_out: [xTeC, side * yC, zC], layers: outerL, camber: wingCam * 0.6, elevRad: elevDeg * DEG * 0.9, span0: 0.56, span1: 1.0, side });
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [xLeA * 0.90, side * yA * 0.78, zA + 0.006], te_in: [xTeA * 0.88, side * yA * 0.78, zA + 0.002],
+          le_out: [xLeB * 0.84, side * yB * 0.76, zB + 0.001], te_out: [xTeB * 0.78, side * yB * 0.76, zB + 0.001],
+          layers: Math.max(1.6, noseLayers * 0.7), camber: 0, elevRad: 0, span0: 0.14, span1: 0.28, side,
+        });
+        // 4 wing segments tracing the exact double-W sawtooth trailing edge
+        quads.push({ role: 'wing', le_in: [xLe0, side * y0, 0], te_in: [xTeRoot, side * y0, 0], le_out: [xLeA, side * yA, zA], te_out: [xTeA, side * yA, zA], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.01, span1: 0.18, side });
+        quads.push({ role: 'wing', le_in: [xLeA, side * yA, zA], te_in: [xTeA, side * yA, zA], le_out: [xLeB, side * yB, zB], te_out: [xTeB, side * yB, zB], layers: Math.max(1.8, innerL * 0.8), camber: wingCam * 0.9, elevRad: elevDeg * DEG, span0: 0.18, span1: 0.36, side });
+        quads.push({ role: 'wing', le_in: [xLeB, side * yB, zB], te_in: [xTeB, side * yB, zB], le_out: [xLeC, side * yC, zC], te_out: [xTeC, side * yC, zC], layers: Math.max(1.3, innerL * 0.55), camber: wingCam * 0.75, elevRad: elevDeg * DEG, span0: 0.36, span1: 0.54, side });
+        quads.push({ role: 'wing', le_in: [xLeC, side * yC, zC], te_in: [xTeC, side * yC, zC], le_out: [xLeD, side * yD, zD], te_out: [xTeTip, side * yD, zD], layers: outerL, camber: wingCam * 0.6, elevRad: elevDeg * DEG * 0.9, span0: 0.54, span1: 1.0, side });
       }
     } else if (p.family === 'f117') {
-      // F-117A Nighthawk: 67.5° faceted arrow-delta + pyramid dorsal spine + notched trailing edge
+      // F-117A Nighthawk: crisp polygonal triangular stealth facets, 67.5° arrow LE, deep W-chevron TE & butterfly V-tail
+      const f117SweepR = Math.max(35 * DEG, sweepR);
       xLe0 = 0;
-      const yA = halfSpan * 0.34, yB = halfSpan;
-      const xLeA = Math.min(yA * Math.tan(sweepR), length * 0.48);
-      const xLeB = Math.min(yB * Math.tan(sweepR), length * 0.88);
-      const zA = yA * Math.tan(dihedR), zB = yB * Math.tan(dihedR);
-      xLe1 = xLeA; xLe2 = xLeB;
-      xTe0 = length * (0.98 - 0.14 * sawVal);
-      xTe1 = length * (0.98 - 0.04 * sawVal);
-      xTe2 = Math.min(length * 1.02, Math.max(xLeB + 0.022, length * (0.96 - 0.06 * sawVal)));
-      z1 = zA; z2 = zB;
+      const yA = halfSpan * 0.22, yB = halfSpan * 0.58, yC = halfSpan;
+      const xLeA = Math.min(yA * Math.tan(f117SweepR), length * 0.30);
+      const xLeB = Math.min(yB * Math.tan(f117SweepR), length * 0.62);
+      const xLeC = Math.min(yC * Math.tan(f117SweepR), length * 0.88);
+      const zA = yA * Math.tan(dihedR), zB = yB * Math.tan(dihedR), zC = yC * Math.tan(dihedR);
+      xLe1 = xLeB; xLe2 = xLeC;
+      // Characteristic F-117 W-chevron trailing edge: center platypus tail, inner forward V-notch, mid-wing rearward peak, clipped tip
+      xTe0 = length * (0.94 + 0.04 * sawVal);
+      const xTeA = length * (0.92 - 0.19 * sawVal);
+      const xTeB = Math.max(xLeB + 0.036, length * (0.92 + 0.04 * sawVal));
+      const xTeC = Math.max(xLeC + 0.018, length * (0.90 - 0.05 * sawVal));
+      xTe1 = xTeB; xTe2 = xTeC; z1 = zB; z2 = zC;
 
       for (const side of [1, -1]) {
+        // 4 flat polygonal triangular/diamond dorsal facets forming the real F-117A stealth pyramid
         quads.push({
-          role: 'nose_fold', le_in: [0.004, side * 0.001, 0.002], te_in: [length * 0.52, side * 0.001, 0.017],
-          le_out: [xLeA * 0.88, side * yA * 0.62, zA + 0.002], te_out: [length * 0.56, side * yA * 0.78, zA + 0.002],
-          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.25, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [0.002, side * 0.001, 0.001], te_in: [length * 0.34, side * 0.001, 0.020],
+          le_out: [xLeA * 0.55, side * yA * 0.45, zA * 0.45 + 0.001], te_out: [xLeA, side * yA, zA + 0.002],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.22, side,
         });
         quads.push({
-          role: 'nose_fold', le_in: [length * 0.52, side * 0.001, 0.017], te_in: [xTe0 * 0.96, side * 0.001, 0.003],
-          le_out: [length * 0.56, side * yA * 0.78, zA + 0.002], te_out: [xTe1 * 0.94, side * yA * 0.65, zA + 0.001],
-          layers: Math.max(1.5, noseLayers * 0.7), camber: 0, elevRad: 0, span0: 0, span1: 0.25, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.34, side * 0.001, 0.020], te_in: [length * 0.60, side * 0.001, 0.016],
+          le_out: [xLeA, side * yA, zA + 0.002], te_out: [length * 0.58, side * yA * 1.24, zA + 0.002],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.26, side,
         });
-        quads.push({ role: 'wing', le_in: [xLe0, side * y0, 0], te_in: [xTe0, side * y0, 0], le_out: [xLeA, side * yA, zA], te_out: [xTe1, side * yA, zA], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.02, span1: 0.34, side });
-        quads.push({ role: 'wing', le_in: [xLeA, side * yA, zA], te_in: [xTe1, side * yA, zA], le_out: [xLeB, side * yB, zB], te_out: [xTe2, side * yB, zB], layers: outerL, camber: wingCam * 0.7, elevRad: elevDeg * DEG, span0: 0.34, span1: 1.0, side });
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.60, side * 0.001, 0.016], te_in: [xTe0 * 0.96, side * 0.001, 0.002],
+          le_out: [length * 0.58, side * yA * 1.24, zA + 0.002], te_out: [xTeA * 0.98, side * yA, zA + 0.001],
+          layers: Math.max(1.5, noseLayers * 0.75), camber: 0, elevRad: 0, span0: 0, span1: 0.26, side,
+        });
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [xLeA, side * yA, zA + 0.002], te_in: [length * 0.58, side * yA * 1.24, zA + 0.002],
+          le_out: [xLeB * 0.74, side * yB * 0.64, zB * 0.64 + 0.001], te_out: [length * 0.62, side * yB * 0.66, zB * 0.64 + 0.001],
+          layers: Math.max(1.4, noseLayers * 0.65), camber: 0, elevRad: 0, span0: 0.22, span1: 0.38, side,
+        });
+        // 3 planar faceted wing panels tracing the W-chevron planform
+        quads.push({ role: 'wing', faceted: true, le_in: [xLe0, side * y0, 0], te_in: [xTe0, side * y0, 0], le_out: [xLeA, side * yA, zA], te_out: [xTeA, side * yA, zA], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.01, span1: 0.22, side });
+        quads.push({ role: 'wing', faceted: true, le_in: [xLeA, side * yA, zA], te_in: [xTeA, side * yA, zA], le_out: [xLeB, side * yB, zB], te_out: [xTeB, side * yB, zB], layers: Math.max(1.4, innerL * 0.72), camber: wingCam * 0.8, elevRad: elevDeg * DEG, span0: 0.22, span1: 0.58, side });
+        quads.push({ role: 'wing', faceted: true, le_in: [xLeB, side * yB, zB], te_in: [xTeB, side * yB, zB], le_out: [xLeC, side * yC, zC], te_out: [xTeC, side * yC, zC], layers: outerL, camber: wingCam * 0.6, elevRad: elevDeg * DEG, span0: 0.58, span1: 1.0, side });
       }
     } else if (p.family === 'f22') {
       // F-22A Raptor: chine forebody + 42° clipped diamond wings (-17° outer TE) + aft stabilators
+      const f22SweepR = Math.max(15 * DEG, sweepR);
       xLe0 = length * 0.22;
       const yIn = halfSpan * 0.24, yTip = halfSpan;
-      const xLeIn = xLe0 + yIn * Math.tan(sweepR) * 0.55;
-      const xLeTip = Math.min(xLeIn + (yTip - yIn) * Math.tan(sweepR), length * 0.72);
+      const xLeIn = xLe0 + yIn * Math.tan(f22SweepR) * 0.55;
+      const xLeTip = Math.min(xLeIn + (yTip - yIn) * Math.tan(f22SweepR), length * 0.72);
       const xTeIn = length * 0.76;
       const xTeTip = Math.max(xLeTip + 0.024, xTeIn - (yTip - yIn) * Math.tan(17 * DEG));
       const zIn = yIn * Math.tan(dihedR), zTip = yTip * Math.tan(dihedR);
@@ -173,13 +224,136 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
         tailArea += quadArea(qSt);
         tailArm = length * 0.88;
       }
+    } else if (p.family === 'sr71') {
+      // SR-71 Blackbird: needle nose with blended fuselage chines + 60° delta wings + twin J58 nacelles + inward-canted rudders
+      const srSweepR = Math.max(28 * DEG, sweepR);
+      xLe0 = length * 0.36;
+      const yChine = halfSpan * 0.16, yNac = halfSpan * 0.47, yTip = halfSpan;
+      const xLeNac = Math.min(xLe0 + (yNac - yChine) * Math.tan(srSweepR), length * 0.62);
+      const xLeTip = Math.min(xLeNac + (yTip - yNac) * Math.tan(srSweepR), length * 0.86);
+      const zCh = yChine * Math.tan(dihedR), zNac = yNac * Math.tan(dihedR), zTip = yTip * Math.tan(dihedR);
+      const xTeRoot = length * 0.96, xTeNac = length * 0.94;
+      const xTeTip = Math.max(xLeTip + 0.018, xTeNac - (yTip - yNac) * Math.tan(10 * DEG));
+      xLe1 = xLeNac; xLe2 = xLeTip; xTe0 = xTeRoot; xTe1 = xTeNac; xTe2 = xTeTip; z1 = zNac; z2 = zTip;
+
+      for (const side of [1, -1]) {
+        // Blended chine forebody & slender fuselage spine
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [0, side * 0.001, 0.002], te_in: [length * 0.98, side * 0.001, 0.005],
+          le_out: [length * 0.36, side * yChine, zCh + 0.001], te_out: [xTeRoot, side * yChine, zCh + 0.001],
+          layers: noseLayers, camber: 0.008, elevRad: 0, span0: 0, span1: 0.16, side,
+        });
+        // Raised twin J58 engine nacelles midway along each wing
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [xLeNac - 0.012, side * (yNac - halfSpan * 0.08), zNac + 0.007], te_in: [xTeNac + 0.008, side * (yNac - halfSpan * 0.07), zNac + 0.005],
+          le_out: [xLeNac - 0.006, side * (yNac + halfSpan * 0.08), zNac + 0.002], te_out: [xTeNac + 0.006, side * (yNac + halfSpan * 0.07), zNac + 0.002],
+          layers: 2.0, camber: 0, elevRad: 0, span0: 0.38, span1: 0.56, side,
+        });
+        // Chine-blended inner & outer 60° delta wings
+        quads.push({ role: 'wing', le_in: [length * 0.16, side * y0, 0], te_in: [xTeRoot, side * y0, 0], le_out: [xLe0, side * yChine, zCh], te_out: [xTeRoot, side * yChine, zCh], layers: innerL, camber: wingCam * 0.5, elevRad: 0, span0: 0.01, span1: 0.16, side });
+        quads.push({ role: 'wing', le_in: [xLe0, side * yChine, zCh], te_in: [xTeRoot, side * yChine, zCh], le_out: [xLeNac, side * yNac, zNac], te_out: [xTeNac, side * yNac, zNac], layers: Math.max(1.5, innerL * 0.75), camber: wingCam, elevRad: elevDeg * DEG, span0: 0.16, span1: 0.47, side });
+        quads.push({ role: 'wing', le_in: [xLeNac, side * yNac, zNac], te_in: [xTeNac, side * yNac, zNac], le_out: [xLeTip, side * yTip, zTip], te_out: [xTeTip, side * yTip, zTip], layers: outerL, camber: wingCam * 0.7, elevRad: elevDeg * DEG, span0: 0.47, span1: 1.0, side });
+      }
+    } else if (p.family === 'typhoon') {
+      // Eurofighter Typhoon: sleek forebody + close-coupled canards + 53° cropped delta wings + tall single vertical fin
+      const tySweepR = Math.max(20 * DEG, sweepR);
+      xLe0 = length * 0.34;
+      const yRoot = halfSpan * 0.14, yTip = halfSpan;
+      const xLeTip = Math.min(xLe0 + (yTip - yRoot) * Math.tan(tySweepR), length * 0.78);
+      const xTeWing = length * 0.88;
+      const xTeTip = Math.max(xLeTip + 0.022, xTeWing);
+      const zR = yRoot * Math.tan(dihedR), zTip = yTip * Math.tan(dihedR);
+      xLe1 = 0.5 * (xLe0 + xLeTip); xLe2 = xLeTip; xTe0 = length * 0.96; xTe1 = xTeWing; xTe2 = xTeTip; z1 = 0.5 * (zR + zTip); z2 = zTip;
+
+      for (const side of [1, -1]) {
+        quads.push({
+          role: 'nose_fold', le_in: [0, side * 0.001, 0.002], te_in: [length * 0.96, side * 0.001, 0.005],
+          le_out: [length * 0.24, side * yRoot, zR + 0.001], te_out: [length * 0.94, side * yRoot, zR + 0.001],
+          layers: noseLayers, camber: 0.008, elevRad: 0, span0: 0, span1: 0.14, side,
+        });
+        quads.push({ role: 'wing', le_in: [xLe0, side * y0, 0], te_in: [xTeWing, side * y0, 0], le_out: [xLe1, side * (0.5 * (yRoot + yTip)), z1], te_out: [xTeWing, side * (0.5 * (yRoot + yTip)), z1], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.02, span1: 0.55, side });
+        quads.push({ role: 'wing', le_in: [xLe1, side * (0.5 * (yRoot + yTip)), z1], te_in: [xTeWing, side * (0.5 * (yRoot + yTip)), z1], le_out: [xLeTip, side * yTip, zTip], te_out: [xTeTip, side * yTip, zTip], layers: outerL, camber: wingCam * 0.75, elevRad: elevDeg * DEG, span0: 0.55, span1: 1.0, side });
+      }
+      const finH = Math.max(0.032, keelH * 1.45);
+      const qFin = { role: 'winglet', le_in: [length * 0.66, 0, 0.004], te_in: [length * 0.96, 0, 0.004], le_out: [length * 0.84, 0, finH], te_out: [length * 0.97, 0, finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
+      quads.push(qFin);
+      wingletSideArea += quadArea(qFin);
+    } else if (p.family === 'x29') {
+      // Grumman X-29: -30° forward-swept wings + close-coupled canards + aft strakes + tall vertical fin (FBW unstable)
+      const yRoot = halfSpan * 0.15, yMid = halfSpan * 0.56, yTip = halfSpan;
+      const xLeRoot = length * 0.54;
+      const xLeMid = clamp(xLeRoot + (yMid - yRoot) * Math.tan(sweepR), length * 0.24, length * 0.78);
+      const xLeTip = clamp(xLeRoot + (yTip - yRoot) * Math.tan(sweepR), length * 0.18, length * 0.82);
+      const cRoot = length * 0.25, cMid = length * 0.19, cTip = length * 0.13;
+      const xTeRoot = Math.min(length * 0.94, xLeRoot + cRoot);
+      const xTeMid = xLeMid + cMid;
+      const xTeTip = xLeTip + cTip;
+      const zR = yRoot * Math.tan(dihedR), zMid = yMid * Math.tan(dihedR), zTip = yTip * Math.tan(dihedR);
+      xLe0 = xLeRoot; xLe1 = xLeMid; xLe2 = xLeTip; xTe0 = xTeRoot; xTe1 = xTeMid; xTe2 = xTeTip; z1 = zMid; z2 = zTip;
+
+      for (const side of [1, -1]) {
+        quads.push({
+          role: 'nose_fold', le_in: [0, side * 0.001, 0.002], te_in: [length * 0.97, side * 0.001, 0.005],
+          le_out: [length * 0.22, side * yRoot, zR + 0.001], te_out: [length * 0.95, side * yRoot, zR + 0.001],
+          layers: noseLayers, camber: 0.006, elevRad: 0, span0: 0, span1: 0.15, side,
+        });
+        // Forward-swept main wing panels
+        quads.push({ role: 'wing', le_in: [xLeRoot, side * y0, 0], te_in: [xTeRoot, side * y0, 0], le_out: [xLeMid, side * yMid, zMid], te_out: [xTeMid, side * yMid, zMid], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.02, span1: 0.56, side });
+        quads.push({ role: 'wing', le_in: [xLeMid, side * yMid, zMid], te_in: [xTeMid, side * yMid, zMid], le_out: [xLeTip, side * yTip, zTip], te_out: [xTeTip, side * yTip, zTip], layers: outerL, camber: wingCam * 0.8, elevRad: elevDeg * DEG, span0: 0.56, span1: 1.0, side });
+        // Aft strake flaps flanking the exhaust nozzle
+        const qStrake = { role: 'tail', le_in: [length * 0.80, side * yRoot, 0], te_in: [length * 0.98, side * yRoot, 0], le_out: [length * 0.82, side * (halfSpan * 0.30), 0.001], te_out: [length * 0.98, side * (halfSpan * 0.28), 0.001], layers: 1.4, camber: 0, elevRad: elevDeg * DEG * 0.8, span0: 0.15, span1: 0.30, side };
+        quads.push(qStrake);
+        tailArea += quadArea(qStrake);
+        tailArm = length * 0.90;
+      }
+      const finH = Math.max(0.032, keelH * 1.45);
+      const qFin = { role: 'winglet', le_in: [length * 0.68, 0, 0.004], te_in: [length * 0.98, 0, 0.004], le_out: [length * 0.86, 0, finH], te_out: [length * 0.99, 0, finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
+      quads.push(qFin);
+      wingletSideArea += quadArea(qFin);
+    } else if (p.family === 'shuttle') {
+      // Space Shuttle Orbiter: blunt hypersonic fuselage + 81° inner strake / 45° outer double-delta + tall 45° vertical tail
+      const shSweepR = Math.max(24 * DEG, sweepR);
+      xLe0 = length * 0.24;
+      const yBody = halfSpan * 0.18, yKink = halfSpan * 0.36, yTip = halfSpan;
+      const xLeKink = Math.min(xLe0 + (yKink - yBody) * Math.tan(81 * DEG), length * 0.56);
+      const xLeTip = Math.min(xLeKink + (yTip - yKink) * Math.tan(shSweepR), length * 0.82);
+      const xTeWing = length * 0.90;
+      const xTeTip = Math.max(xLeTip + 0.020, xTeWing);
+      const zB = yBody * Math.tan(dihedR), zK = yKink * Math.tan(dihedR), zTip = yTip * Math.tan(dihedR);
+      xLe1 = xLeKink; xLe2 = xLeTip; xTe0 = length * 0.95; xTe1 = xTeWing; xTe2 = xTeTip; z1 = zK; z2 = zTip;
+
+      for (const side of [1, -1]) {
+        // Chunky blunt hypersonic nose + dorsal payload bay fuselage
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [0, side * 0.001, 0.004], te_in: [length * 0.22, side * 0.001, 0.013],
+          le_out: [length * 0.07, side * yBody * 0.72, 0.003], te_out: [length * 0.22, side * yBody, zB + 0.004],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.18, side,
+        });
+        quads.push({
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.22, side * 0.001, 0.013], te_in: [length * 0.92, side * 0.001, 0.012],
+          le_out: [length * 0.22, side * yBody, zB + 0.004], te_out: [length * 0.92, side * yBody, zB + 0.003],
+          layers: Math.max(2.0, noseLayers * 0.8), camber: 0, elevRad: 0, span0: 0, span1: 0.18, side,
+        });
+        // 81° inner strake + 45° outer double-delta wing
+        quads.push({ role: 'wing', le_in: [xLe0, side * y0, 0], te_in: [xTe0, side * y0, 0], le_out: [xLeKink, side * yKink, zK], te_out: [xTeWing, side * yKink, zK], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.01, span1: 0.36, side });
+        quads.push({ role: 'wing', le_in: [xLeKink, side * yKink, zK], te_in: [xTeWing, side * yKink, zK], le_out: [xLeTip, side * yTip, zTip], te_out: [xTeTip, side * yTip, zTip], layers: outerL, camber: wingCam * 0.7, elevRad: elevDeg * DEG, span0: 0.36, span1: 1.0, side });
+      }
+      const finH = Math.max(0.038, keelH * 1.65);
+      const qFin = { role: 'winglet', le_in: [length * 0.70, 0, 0.011], te_in: [length * 0.96, 0, 0.011], le_out: [length * 0.88, 0, 0.011 + finH], te_out: [length * 0.99, 0, 0.011 + finH], layers: 2.2, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
+      quads.push(qFin);
+      wingletSideArea += quadArea(qFin);
     } else if (p.family === 'concorde') {
       // Concorde: slender droop needle nose + 3-segment ogival double-delta + tall dorsal fin
+      const coSweepR = Math.max(30 * DEG, sweepR);
       xLe0 = length * 0.28;
       const yA = halfSpan * 0.34, yB = halfSpan * 0.72, yC = halfSpan;
-      const xLeA = Math.min(xLe0 + yA * Math.tan(Math.min(79, sweepDeg + 8) * DEG), length * 0.64);
-      const xLeB = Math.min(xLeA + (yB - yA) * Math.tan(Math.max(46, sweepDeg - 14) * DEG), length * 0.80);
-      const xLeC = Math.min(xLeB + (yC - yB) * Math.tan(Math.min(72, sweepDeg - 4) * DEG), length * 0.90);
+      const xLeA = Math.min(xLe0 + yA * Math.tan(Math.min(79 * DEG, coSweepR + 8 * DEG)), length * 0.64);
+      const xLeB = Math.min(xLeA + (yB - yA) * Math.tan(Math.max(46 * DEG, coSweepR - 14 * DEG)), length * 0.80);
+      const xLeC = Math.min(xLeB + (yC - yB) * Math.tan(Math.min(72 * DEG, coSweepR - 4 * DEG)), length * 0.90);
       const zA = yA * Math.tan(dihedR), zB = yB * Math.tan(dihedR), zC = yC * Math.tan(dihedR);
       xLe1 = xLeB; xLe2 = xLeC;
       xTe0 = length * 0.96; xTe1 = length * (0.95 - 0.04 * sawVal); xTe2 = Math.max(xLeC + 0.020, length * 0.97);
@@ -202,13 +376,14 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
       wingletSideArea += quadArea(qFin);
     } else {
       // Classic origami families: Nakamura Lock, Dart, Distance Glider, Floater, Canard
+      const clSweepR = Math.max(5 * DEG, sweepR);
       xLe0 = (p.family === 'nakamura' || p.family === 'floater')
         ? length * 0.12
         : (p.family === 'glider' || p.family === 'canard')
         ? length * 0.09
         : length * 0.03;
-      xLe1 = Math.min(xLe0 + y1 * Math.tan(sweepR), length * 0.74);
-      xLe2 = Math.min(xLe0 + y2 * Math.tan(sweepR), length * 0.88);
+      xLe1 = Math.min(xLe0 + y1 * Math.tan(clSweepR), length * 0.74);
+      xLe2 = Math.min(xLe0 + y2 * Math.tan(clSweepR), length * 0.88);
       if (p.family === 'floater') {
         xTe0 = length; xTe1 = Math.max(length * 0.98, xLe1 + 0.065); xTe2 = Math.max(length * 0.94, xLe2 + 0.055);
       } else {
@@ -217,7 +392,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
       z1 = y1 * Math.tan(dihedR); z2 = y2 * Math.tan(dihedR);
       const noseBlockEnd = clamp(xLe0 + length * (0.24 + 0.22 * effNose), length * 0.18, length * 0.56);
       const noseHalfW = halfSpan * 0.26;
-      const noseLeOutX = Math.min(xLe0 + noseHalfW * Math.tan(sweepR), length * 0.60);
+      const noseLeOutX = Math.min(xLe0 + noseHalfW * Math.tan(clSweepR), length * 0.60);
       const noseTeOutX = Math.max(noseLeOutX + 0.016, noseBlockEnd * 0.90);
       const rootChord = Math.max(0.02, xTe0 - xLe0);
       const noseOutTeWing = xTe0 + (noseHalfW / Math.max(1e-4, y1)) * (xTe1 - xTe0);
@@ -257,26 +432,30 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
 
       if (wingletH > 0.002) {
         const isV = p.family === 'f117' || p.family === 'f22';
-        const wy = isV ? halfSpan * (p.family === 'f22' ? 0.24 : 0.22) : y2;
-        const wz = wy * Math.tan(dihedR);
-        const wxLe = isV ? length * (p.family === 'f22' ? 0.71 : 0.66) : xLe2 + 0.24 * Math.max(0.022, xTe2 - xLe2);
-        const wxTe = isV ? length * 0.96 : xTe2;
+        const isSR = p.family === 'sr71';
+        const wy = isSR ? halfSpan * 0.47 : isV ? halfSpan * (p.family === 'f22' ? 0.24 : 0.20) : y2;
+        const wz = wy * Math.tan(dihedR) + (isSR ? 0.005 : 0);
+        const wxLe = isSR ? length * 0.70 : isV ? length * (p.family === 'f22' ? 0.71 : 0.66) : xLe2 + 0.24 * Math.max(0.022, xTe2 - xLe2);
+        const wxTe = isSR ? length * 0.94 : isV ? length * 0.94 : xTe2;
         const dy = wingletH * Math.sin(cantR), dz = wingletH * Math.cos(cantR);
         const q = {
-          role: 'winglet', le_in: [wxLe, side * wy, wz], te_in: [wxTe, side * wy, wz],
+          role: 'winglet',
+          le_in: [wxLe, side * wy, wz], te_in: [wxTe, side * wy, wz],
           le_out: [wxLe + wingletH * 0.52, side * (wy + dy), wz + dz], te_out: [wxTe + (isV ? 0.004 : 0), side * (wy + dy), wz + dz],
-          layers: 1.3, camber: 0, elevRad: 0, span0: isV ? 0.24 : 1.0, span1: isV ? 0.35 : 1.0, side,
+          layers: 1.3, camber: 0, elevRad: 0, span0: isSR ? 0.47 : isV ? 0.22 : 1.0, span1: isSR ? 0.47 : isV ? 0.35 : 1.0, side,
         };
         quads.push(q);
         wingletSideArea += quadArea(q) * Math.cos(cantR);
       }
 
       if (p.canard_ratio > 0.04) {
-        const cs = halfSpan * clamp(p.canard_ratio, 0.05, ob.canard_ratio[1]) * 0.92;
+        const cs = halfSpan * clamp(p.canard_ratio, 0.05, ob.canard_ratio[1]) * 0.95;
+        const cX0 = p.family === 'x29' ? length * 0.24 : p.family === 'typhoon' ? length * 0.14 : length * 0.04;
+        const cLen = p.family === 'x29' ? length * 0.14 : length * 0.13;
         const q = {
-          role: 'canard', le_in: [length * 0.03, side * y0, 0.004], te_in: [length * 0.16, side * y0, 0.004],
-          le_out: [length * 0.05 + cs * 0.62, side * cs, 0.004 + cs * 0.14], te_out: [length * 0.16 + cs * 0.18, side * cs, 0.004 + cs * 0.14],
-          layers: 2.0, camber: 0.008, elevRad: elevDeg * DEG * 0.35, span0: 0.05, span1: 0.34, side,
+          role: 'canard', le_in: [cX0, side * y0, 0.003], te_in: [cX0 + cLen, side * y0, 0.003],
+          le_out: [cX0 + cs * 0.58, side * cs, 0.003 + cs * 0.10], te_out: [cX0 + cLen + cs * 0.14, side * cs, 0.003 + cs * 0.10],
+          layers: 2.0, camber: 0.008, elevRad: elevDeg * DEG * 0.35, span0: 0.05, span1: 0.36, side,
         };
         quads.push(q);
         canardArea += quadArea(q);
@@ -291,8 +470,10 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
     const foldFrac = Math.max(0.32, 1 - panelFrac);
     const keelFrac = keelH > 0.001 ? clamp(foldFrac * 0.16 * (keelH / 0.022), 0.02, foldFrac * 0.28) : 0;
     const noseFrac = Math.max(0.18, foldFrac - keelFrac);
-    const noseCgX = p.family === 'f117'
-      ? length * clamp(0.50 - 0.075 * p.nose_lock_layers, 0.18, 0.56)
+    const noseCgX = p.family === 'x29'
+      ? length * clamp(0.66 - 0.095 * p.nose_lock_layers, 0.22, 0.68)
+      : p.family === 'f117'
+      ? length * clamp(0.52 - 0.075 * p.nose_lock_layers, 0.18, 0.58)
       : p.family === 'b2'
       ? length * clamp(0.30 - 0.045 * p.nose_lock_layers, 0.14, 0.42)
       : length * clamp(0.14 + 0.07 * effNose - 0.022 * p.nose_lock_layers, 0.07, 0.24);
@@ -421,6 +602,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
 
   const reBlend = clamp((reTrim - 3e4) / 9e4, 0, 1);
   const cf = (1.328 / Math.sqrt(Math.max(1e4, reTrim))) * (1 - reBlend) + (0.074 / Math.pow(Math.max(1e4, reTrim), 0.2)) * reBlend;
+  const bluntBodyDrag = (spec.mode === 'origami' && spec.origami.family === 'shuttle') ? 0.028 : 0;
   const cd0 = clamp(
     cf * 2.35 +
       0.30 * (thickM * noseLayers * 1.4 * wingSpan * 0.32) / refArea +
@@ -428,12 +610,13 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
       0.010 * (wingletSideArea / refArea) +
       0.036 * elevR * elevR +
       0.004 * sawVal +
+      bluntBodyDrag +
       0.004,
     0.015,
-    0.14,
+    0.16,
   );
   const wingletBoost = 0.14 * clamp(wingletH / Math.max(0.03, halfSpan), 0, 0.35);
-  const oswaldE = clamp(0.82 - 0.002 * Math.abs(sweepDeg - 35) + wingletBoost, 0.56, 0.94);
+  const oswaldE = clamp(0.82 - 0.002 * Math.abs(Math.abs(sweepDeg) - 35) + wingletBoost, 0.56, 0.94);
 
   const derivs = {
     cl0, clAlpha, cm0, cmAlpha, cyBeta, clBeta, cnBeta, cmQ, clP, cnR,
@@ -696,6 +879,13 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
       title: 'F-117 Relaxed Pitch (FBW)',
       body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (aft CG like the real jet). Origami blueprint remains foldable.`,
       fix: { label: 'Stabilize F-117 (+2 Nose Locks + Reflex)', apply: (s) => { s.origami.nose_lock_layers = Math.min(4, s.origami.nose_lock_layers + 2); s.origami.keel_depth_mm = 14; s.origami.dihedral_deg += 5; s.origami.elevator_deg += 3.5; } },
+    });
+  } else if (isO && spec.origami.family === 'x29' && !pitchS) {
+    coach.push({
+      severity: 'fail',
+      title: 'X-29 Forward-Sweep Instability (FBW)',
+      body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (forward-swept wings + canards shift AC ahead of CG). Origami blueprint remains foldable.`,
+      fix: { label: 'Stabilize X-29 (+2 Nose Locks + Trim)', apply: (s) => { s.origami.nose_lock_layers = Math.min(4, s.origami.nose_lock_layers + 2); s.origami.dihedral_deg = Math.max(5, s.origami.dihedral_deg + 3); s.origami.elevator_deg += 3.5; } },
     });
   } else if (!pitchS) {
     coach.push({

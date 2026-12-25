@@ -4,8 +4,8 @@
  * 2. The dedicated full-width Side Airfoil Slice panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js';
-import { DEG } from './config.js';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-7';
+import { DEG } from './config.js?v=20261225-7';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);

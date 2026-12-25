@@ -33,7 +33,8 @@ test('boundary lookups fail explicitly on unknown IDs', () => {
   assert.throws(() => getPreset('unknown_preset'), /Unknown aircraft preset/);
 });
 
-test('all 10 presets compile, evaluate 6 chambers, and build valid 3D meshes', () => {
+test('all 14 presets compile, evaluate 6 chambers, and build valid 3D meshes', () => {
+  assert.equal(PRESETS.length, 14);
   for (const preset of PRESETS) {
     const spec = specFromPreset(preset);
     const result = evaluateAll(spec, 7.0, 7.0);
@@ -58,9 +59,9 @@ test('all 10 presets compile, evaluate 6 chambers, and build valid 3D meshes', (
   }
 });
 
-test('all 9 origami presets are foldable out-of-the-box with valid Before/After SVGs', () => {
+test('all 13 origami presets are foldable out-of-the-box with valid Before/After SVGs', () => {
   const origamiPresets = PRESETS.filter((p) => p.mode === 'origami');
-  assert.equal(origamiPresets.length, 9);
+  assert.equal(origamiPresets.length, 13);
 
   for (const preset of origamiPresets) {
     const spec = specFromPreset(preset);
@@ -77,7 +78,7 @@ test('all 9 origami presets are foldable out-of-the-box with valid Before/After 
   }
 });
 
-test('FBW stealth jets exhibit expected unaugmented instability while remaining foldable', () => {
+test('FBW jets (F-117, B-2, X-29) exhibit expected unaugmented instability while remaining foldable', () => {
   const f117 = evaluateAll(specFromPreset(getPreset('f117_nighthawk')), 7.0, 7.0);
   assert.equal(f117.eigen.pitchS, false, 'F-117 should be pitch-unstable unaugmented');
   assert.equal(f117.ir.origamiReport.is_foldable, true, 'F-117 must remain foldable');
@@ -85,6 +86,10 @@ test('FBW stealth jets exhibit expected unaugmented instability while remaining 
   const b2 = evaluateAll(specFromPreset(getPreset('b2_spirit')), 7.0, 7.0);
   assert.equal(b2.eigen.yawS, false, 'B-2 should be yaw-unstable unaugmented');
   assert.equal(b2.ir.origamiReport.is_foldable, true, 'B-2 must remain foldable');
+
+  const x29 = evaluateAll(specFromPreset(getPreset('x29_forward')), 7.0, 7.0);
+  assert.equal(x29.eigen.pitchS, false, 'X-29 should be pitch-unstable unaugmented');
+  assert.equal(x29.ir.origamiReport.is_foldable, true, 'X-29 must remain foldable');
 });
 
 test('autoFixOrigami repairs both 3D Sandbox and over-constrained Origami designs', () => {
@@ -119,7 +124,7 @@ test('high airspeed triggers structural buckling on 60 gsm paper and cracking on
   assert.equal(balsa.ir.tunnel.failureMode, 'cracked');
 });
 
-test('3D aircraft mesh is bilaterally symmetric across the centerline for all 10 presets', () => {
+test('3D aircraft mesh is bilaterally symmetric across the centerline for all 14 presets', () => {
   for (const preset of PRESETS) {
     const spec = specFromPreset(preset);
     // Boost camber & TE reflex to stress-test bilateral normal orientation

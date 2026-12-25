@@ -3,7 +3,7 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-7';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js';
-import { evaluateAll } from './physics.js';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js';
+} from './config.js?v=20261225-7';
+import { evaluateAll } from './physics.js?v=20261225-7';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-7';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,8 +29,8 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js';
+} from './renderer3d.js?v=20261225-7';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-7';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -631,6 +631,7 @@ function recompute() {
 
   byId('mass-readout').textContent = `${(ir.mass.massKg * 1000).toFixed(1)} g`;
   byId('mat-trait').textContent = ir.mat.trait;
+  byId('reset-preset-btn').disabled = isAtPresetDefault();
 
   const bBtn = byId('bounds-btn');
   const ebStatus = eb.tier === 'high' ? 'pass' : eb.tier === 'moderate' ? 'warn' : 'fail';
@@ -989,6 +990,29 @@ function renderLoop(now) {
   }
 }
 
+function isAtPresetDefault() {
+  const p = getPreset(activePresetId);
+  if (spec.mode !== p.mode || spec.paper.material !== p.mat) return false;
+  if (p.mode === 'origami') {
+    return Object.keys(p.origami).every((k) => spec.origami[k] === p.origami[k]);
+  }
+  const defSb = p.sandbox || DEFAULT_SANDBOX_SPEC;
+  return Object.keys(defSb).every((k) => spec.sandbox[k] === defSb[k]);
+}
+
+function resetActivePreset() {
+  const p = getPreset(activePresetId);
+  if (isAtPresetDefault()) return;
+  pushUndo();
+  spec.mode = p.mode;
+  spec.paper.material = p.mat;
+  spec.origami = { ...p.origami };
+  spec.sandbox = { ...(p.sandbox || DEFAULT_SANDBOX_SPEC) };
+  activeFoldStep = 1;
+  renderSliders();
+  recompute();
+}
+
 function init() {
   populateStaticSelects();
   buildChamberCards();
@@ -1021,6 +1045,7 @@ function init() {
   byId('material-select').addEventListener('change', (e) => { pushUndo(); spec.paper.material = e.target.value; recompute(); });
   byId('sheet-select').addEventListener('change', (e) => { pushUndo(); spec.paper.sheet = e.target.value; recompute(); });
   byId('landmark-chk').addEventListener('change', (e) => { spec.origami.landmark_snap = e.target.checked; recompute(); });
+  byId('reset-preset-btn').addEventListener('click', resetActivePreset);
   byId('undo-btn').addEventListener('click', () => {
     const prev = undoStack.pop();
     if (!prev) return;

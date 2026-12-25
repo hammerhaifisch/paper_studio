@@ -56,7 +56,7 @@ export const ORIGAMI_LIMITS = Object.freeze({
 export const PARAM_BOUNDS = Object.freeze({
   origami: Object.freeze({
     wing_span_ratio:   [0.36, 0.95],
-    sweep_deg:         [18, 74],
+    sweep_deg:         [-35, 74],
     nose_fold_ratio:   [0.20, 0.70],
     nose_lock_layers:  [0, 4],
     camber_pct:        [-1, 6],
@@ -72,7 +72,7 @@ export const PARAM_BOUNDS = Object.freeze({
     wingspan_mm:       [110, 340],
     root_chord_mm:     [65, 280],
     tip_chord_mm:      [20, 150],
-    sweep_deg:         [-10, 72],
+    sweep_deg:         [-35, 72],
     camber_pct:        [-1, 7],
     dihedral_deg:      [-10, 22],
     tail_span_mm:      [0, 130],
@@ -86,11 +86,11 @@ export const PARAM_BOUNDS = Object.freeze({
 
 export const ORIGAMI_SLIDERS = Object.freeze({
   primary: [
-    { key: 'wing_span_ratio',  label: 'Wing Span',        unit: '%',   min: 36, max: 95, step: 1,   get: (s) => Math.round(s.origami.wing_span_ratio * 100), set: (s, v) => { s.origami.wing_span_ratio = v / 100; } },
-    { key: 'sweep_deg',        label: 'Sweep Angle',      unit: '°',   min: 18, max: 74, step: 1,   get: (s) => s.origami.sweep_deg,                        set: (s, v) => { s.origami.sweep_deg = v; } },
-    { key: 'nose_fold_ratio',  label: 'Nose Fold Depth',  unit: '%',   min: 20, max: 70, step: 1,   get: (s) => Math.round(s.origami.nose_fold_ratio * 100), set: (s, v) => { s.origami.nose_fold_ratio = v / 100; } },
-    { key: 'nose_lock_layers', label: 'Nose Lock Layers', unit: '×',   min: 0,  max: 4,  step: 1,   get: (s) => s.origami.nose_lock_layers,                 set: (s, v) => { s.origami.nose_lock_layers = Math.round(v); } },
-    { key: 'camber_pct',       label: 'Wing Camber',      unit: '%',   min: -1, max: 6,  step: 0.2, get: (s) => Number(s.origami.camber_pct.toFixed(1)),     set: (s, v) => { s.origami.camber_pct = v; } },
+    { key: 'wing_span_ratio',  label: 'Wing Span',        unit: '%',   min: 36,  max: 95, step: 1,   get: (s) => Math.round(s.origami.wing_span_ratio * 100), set: (s, v) => { s.origami.wing_span_ratio = v / 100; } },
+    { key: 'sweep_deg',        label: 'Sweep Angle',      unit: '°',   min: -35, max: 74, step: 1,   get: (s) => s.origami.sweep_deg,                        set: (s, v) => { s.origami.sweep_deg = v; } },
+    { key: 'nose_fold_ratio',  label: 'Nose Fold Depth',  unit: '%',   min: 20,  max: 70, step: 1,   get: (s) => Math.round(s.origami.nose_fold_ratio * 100), set: (s, v) => { s.origami.nose_fold_ratio = v / 100; } },
+    { key: 'nose_lock_layers', label: 'Nose Lock Layers', unit: '×',   min: 0,   max: 4,  step: 1,   get: (s) => s.origami.nose_lock_layers,                 set: (s, v) => { s.origami.nose_lock_layers = Math.round(v); } },
+    { key: 'camber_pct',       label: 'Wing Camber',      unit: '%',   min: -1,  max: 6,  step: 0.2, get: (s) => Number(s.origami.camber_pct.toFixed(1)),     set: (s, v) => { s.origami.camber_pct = v; } },
   ],
   trim: [
     { key: 'keel_depth_mm',     label: 'Keel Depth',       unit: ' mm', min: 0,   max: 34,  step: 1,   get: (s) => s.origami.keel_depth_mm,                      set: (s, v) => { s.origami.keel_depth_mm = v; } },
@@ -106,7 +106,7 @@ export const SANDBOX_SLIDERS = Object.freeze({
     { key: 'wingspan_mm',   label: 'Wingspan',       unit: ' mm', min: 110, max: 340, step: 2,   get: (s) => s.sandbox.wingspan_mm,                     set: (s, v) => { s.sandbox.wingspan_mm = v; } },
     { key: 'root_chord_mm', label: 'Root Chord',     unit: ' mm', min: 65,  max: 280, step: 2,   get: (s) => s.sandbox.root_chord_mm,                   set: (s, v) => { s.sandbox.root_chord_mm = v; } },
     { key: 'tip_chord_mm',  label: 'Tip Chord',      unit: ' mm', min: 20,  max: 150, step: 2,   get: (s) => s.sandbox.tip_chord_mm,                    set: (s, v) => { s.sandbox.tip_chord_mm = v; } },
-    { key: 'sb_sweep',      label: 'Sweep',          unit: '°',   min: -10, max: 72,  step: 1,   get: (s) => s.sandbox.sweep_deg,                       set: (s, v) => { s.sandbox.sweep_deg = v; } },
+    { key: 'sb_sweep',      label: 'Sweep',          unit: '°',   min: -35, max: 72,  step: 1,   get: (s) => s.sandbox.sweep_deg,                       set: (s, v) => { s.sandbox.sweep_deg = v; } },
     { key: 'sb_camber',     label: 'Airfoil Camber', unit: '%',   min: -1,  max: 7,   step: 0.2, get: (s) => Number(s.sandbox.camber_pct.toFixed(1)),    set: (s, v) => { s.sandbox.camber_pct = v; } },
   ],
   trim: [
@@ -146,7 +146,7 @@ export const CHAMBER_IDS = Object.freeze([
 export const DEFAULT_STUDIO_ORBIT = Object.freeze({ theta: 0.68, phi: 1.08, radius: 0.48 });
 export const DEFAULT_CHAMBER_ORBIT = Object.freeze({ theta: 1.75, phi: 1.18, distMul: 1.0 });
 
-/** Ten aircraft presets spanning classic paper gliders, supersonic/stealth jets, and a brittle balsa sailplane. */
+/** Fourteen aircraft presets spanning classic paper gliders, supersonic/stealth jets, forward-swept FBW, spaceplane, and 3D sandbox. */
 export const PRESETS = Object.freeze([
   {
     id: 'nakamura_lock',
@@ -215,6 +215,28 @@ export const PRESETS = Object.freeze([
     origami: { family: 'concorde', nose_fold_ratio: 0.56, nose_lock_layers: 2, wing_span_ratio: 0.48, sweep_deg: 70, keel_depth_mm: 24, dihedral_deg: 4.5, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 5.8, camber_pct: 0.8, canard_ratio: 0, trailing_sawtooth: 0.14, landmark_snap: true },
   },
   {
+    id: 'sr71_blackbird',
+    name: 'SR-71 Blackbird (Mach 3 · Chine)',
+    cat: 'Supersonic',
+    catCol: '#4f46e5',
+    mat: 'heavy120',
+    mode: 'origami',
+    fbw: null,
+    tagline: 'Blended fuselage chines, 60° delta wings, twin J58 nacelles & inward-canted rudders.',
+    origami: { family: 'sr71', nose_fold_ratio: 0.46, nose_lock_layers: 2, wing_span_ratio: 0.60, sweep_deg: 60, keel_depth_mm: 16, dihedral_deg: 2.5, winglet_height_mm: 16, winglet_cant_deg: -15, elevator_deg: 5.4, camber_pct: 0.6, canard_ratio: 0, trailing_sawtooth: 0.12, landmark_snap: true },
+  },
+  {
+    id: 'eurofighter_typhoon',
+    name: 'Eurofighter Typhoon (Canard Delta)',
+    cat: 'Fighter',
+    catCol: '#ea580c',
+    mat: 'heavy120',
+    mode: 'origami',
+    fbw: null,
+    tagline: '53° cropped delta wings, close-coupled forward canards & tall single vertical tail.',
+    origami: { family: 'typhoon', nose_fold_ratio: 0.40, nose_lock_layers: 2, wing_span_ratio: 0.66, sweep_deg: 53, keel_depth_mm: 16, dihedral_deg: 3.0, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 5.2, camber_pct: 0.9, canard_ratio: 0.34, trailing_sawtooth: 0, landmark_snap: true },
+  },
+  {
     id: 'f22_raptor',
     name: 'F-22 Raptor (Twin-Tail Stealth)',
     cat: 'Fighter',
@@ -232,9 +254,9 @@ export const PRESETS = Object.freeze([
     catCol: '#dc2626',
     mat: 'heavy120',
     mode: 'origami',
-    fbw: "Real F-117A ('Wobblin' Goblin') uses 67.5° faceted delta wings and a butterfly V-tail with quad-redundant FBW for relaxed pitch stability. Unaugmented it pitch-diverges while remaining foldable from one sheet.",
-    tagline: '67.5° faceted stealth diamond, dorsal pyramid spine & outward butterfly V-tail.',
-    origami: { family: 'f117', nose_fold_ratio: 0.30, nose_lock_layers: 0, wing_span_ratio: 0.66, sweep_deg: 67.5, keel_depth_mm: 6, dihedral_deg: -2.0, winglet_height_mm: 22, winglet_cant_deg: 36, elevator_deg: -1.0, camber_pct: 0.2, canard_ratio: 0, trailing_sawtooth: 0.72, landmark_snap: true },
+    fbw: "Real F-117A ('Wobblin' Goblin') uses flat triangular stealth facets, 67.5° swept arrow wings, a notched W-chevron trailing edge, and outward butterfly V-tails with quad-redundant FBW.",
+    tagline: 'Faceted triangular pyramid fuselage, 67.5° arrow wings, W-notch tail & butterfly V-tail.',
+    origami: { family: 'f117', nose_fold_ratio: 0.30, nose_lock_layers: 0, wing_span_ratio: 0.66, sweep_deg: 67.5, keel_depth_mm: 6, dihedral_deg: -2.0, winglet_height_mm: 22, winglet_cant_deg: 36, elevator_deg: -1.0, camber_pct: 0.0, canard_ratio: 0, trailing_sawtooth: 0.85, landmark_snap: true },
   },
   {
     id: 'b2_spirit',
@@ -243,9 +265,31 @@ export const PRESETS = Object.freeze([
     catCol: '#dc2626',
     mat: 'heavy120',
     mode: 'origami',
-    fbw: 'Real B-2A Spirit has 33° swept flying wings, a double-W sawtooth trailing edge, and zero vertical tail (split-drag FBW rudders). Unaugmented it exhibits yaw divergence while keeping a valid origami fold plan.',
-    tagline: '33° tailless flying wing with double-W sawtooth trailing edge.',
-    origami: { family: 'b2', nose_fold_ratio: 0.28, nose_lock_layers: 1, wing_span_ratio: 0.88, sweep_deg: 33, keel_depth_mm: 0, dihedral_deg: 0, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 1.5, camber_pct: 0.5, canard_ratio: 0, trailing_sawtooth: 0.95, landmark_snap: true },
+    fbw: 'Real B-2A Spirit has 33° swept flying wings (2.4:1 span-to-length), a parallel double-W sawtooth trailing edge, and zero vertical tail (split-drag FBW rudders). Unaugmented it yaw-diverges while remaining foldable.',
+    tagline: '33° tailless flying wing with parallel ±33° double-W sawtooth trailing edge.',
+    origami: { family: 'b2', nose_fold_ratio: 0.28, nose_lock_layers: 1, wing_span_ratio: 0.90, sweep_deg: 33, keel_depth_mm: 0, dihedral_deg: 0, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 1.5, camber_pct: 0.5, canard_ratio: 0, trailing_sawtooth: 0.95, landmark_snap: true },
+  },
+  {
+    id: 'x29_forward',
+    name: 'Grumman X-29 (Forward-Swept · FBW)',
+    cat: 'Experimental FBW',
+    catCol: '#dc2626',
+    mat: 'heavy120',
+    mode: 'origami',
+    fbw: 'Real Grumman X-29 used -30° forward-swept aeroelastic composite wings + close-coupled canards with ~35% static pitch instability, flown continuously by triple-redundant digital FBW.',
+    tagline: '-30° forward-swept wings, close-coupled canards, aft strakes & tall vertical fin.',
+    origami: { family: 'x29', nose_fold_ratio: 0.34, nose_lock_layers: 0, wing_span_ratio: 0.62, sweep_deg: -30, keel_depth_mm: 14, dihedral_deg: 2.0, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 1.0, camber_pct: 0.8, canard_ratio: 0.36, trailing_sawtooth: 0, landmark_snap: true },
+  },
+  {
+    id: 'space_shuttle',
+    name: 'Space Shuttle Orbiter (Double-Delta)',
+    cat: 'Spaceplane',
+    catCol: '#0284c7',
+    mat: 'heavy120',
+    mode: 'origami',
+    fbw: null,
+    tagline: 'Blunt hypersonic nose, 81°/45° double-delta wings & tall 45° vertical tail — authentic low-L/D glide.',
+    origami: { family: 'shuttle', nose_fold_ratio: 0.36, nose_lock_layers: 3, wing_span_ratio: 0.64, sweep_deg: 45, keel_depth_mm: 16, dihedral_deg: 3.5, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 6.5, camber_pct: 0.6, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
   },
   {
     id: 'balsa_glider',

@@ -4,8 +4,8 @@
  * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js';
-import { DEG } from './config.js';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-7';
+import { DEG } from './config.js?v=20261225-7';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -324,8 +324,8 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
     // Realistic multi-ply paper thickness (~1.6x physical stack for crease loft, clamped to avoid Z-fighting or oversized slabs)
     const visualThick = clamp(ir.mass.thickM * q.layers * 1.6, 0.00055, 0.0026);
     const halfT = 0.5 * visualThick;
-    const nc = (q.role === 'wing' || q.role === 'nose_fold') ? 7 : 2;
-    const ns = q.role === 'wing' ? 5 : 1;
+    const nc = q.faceted ? (q.role === 'wing' ? 5 : 1) : (q.role === 'wing' || q.role === 'nose_fold') ? 7 : 2;
+    const ns = q.faceted ? (q.role === 'wing' ? 3 : 1) : q.role === 'wing' ? 5 : 1;
     const sideSign = q.side < 0 ? -1 : 1;
 
     const evalSurf = (u, v, zOff) => {
@@ -544,11 +544,12 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           const aft = Math.max(0, (gx - xLeLoc) / len);
           gz -= aft * (Math.sin(Math.max(-0.1, alphaR)) * 0.048 + inducedSlope * 0.14);
 
-          // Enforce non-penetration over the wing chord so streamlines never pass through the wing
+          // Enforce non-penetration over the wing chord & dorsal spine so streamlines never pass through the airframe
           if (!isTip && uWing > -0.05 && uWing < 1.05) {
             const uCl = clamp(uWing, 0, 1);
             const zWing = zDihedLoc + 4.0 * g.wingCam * chordLoc * uCl * (1 - uCl) + (uCl > 0.78 ? (uCl - 0.78) * chordLoc * Math.sin(elevR) : 0);
-            if (zBase > 0) gz = Math.max(gz, zWing + 0.007);
+            const dorsalBump = (zBase > 0 && absY < 0.25) ? 0.018 * Math.sin(uCl * Math.PI) * (1 - absY / 0.25) : 0;
+            if (zBase > 0) gz = Math.max(gz, zWing + dorsalBump + 0.008);
             else gz = Math.min(gz, zWing - 0.007);
           }
 
