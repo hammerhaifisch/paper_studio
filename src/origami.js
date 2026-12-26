@@ -3,8 +3,8 @@
  * parametric SVG diagram generators (Master Crease Map + Before/After steps).
  */
 
-import { clamp } from './math.js?v=20261225-15';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261225-15';
+import { clamp } from './math.js?v=20261225-16';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261225-16';
 
 const LANDMARKS = Object.freeze([
   [0.25, '1/4 sheet'],
@@ -37,7 +37,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
   if (spec.mode !== 'origami') {
     issues.push({
       id: 'sandbox_mode',
-      title: '3D Sandbox uses non-single-sheet geometry',
+      title: 'Multi-part airframe uses non-single-sheet geometry',
       math: 'Detached fuselage boom, T-tail, and nose ballast cannot be folded from 1 uncut sheet.',
       fix: 'Convert to the closest single-sheet Origami design preserving span, sweep, camber, and trim.',
     });
@@ -52,7 +52,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     return {
       is_origami_mode: false,
       is_foldable: false,
-      difficulty: 'Unfoldable (Sandbox)',
+      difficulty: 'Unfoldable',
       fold_count: 0,
       min_margin_mm: 0,
       avail_half_w_mm: sw * 0.5,

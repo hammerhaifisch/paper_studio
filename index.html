@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Paper Studio" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232563eb'/%3E%3Cpath d='M19 5L10.5 13.5M19 5L14 19L10.5 13.5L5 10L19 5Z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <title>Paper Studio — 3D Aerodynamics &amp; Origami Wind Tunnel</title>
-  <link rel="stylesheet" href="./styles.css?v=20261225-15" />
+  <link rel="stylesheet" href="./styles.css?v=20261225-16" />
   <style>
     :root {
       --background: #f5f2eb;
@@ -143,15 +143,10 @@
 
   <div id="studio-grid" class="flex-1 grid grid-cols-1 lg:grid-cols-[258px_minmax(0,1fr)_274px] gap-3 p-3 min-w-0">
     <aside id="left-rail" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3 lg:max-h-[calc(100vh-76px)] lg:overflow-y-auto min-w-0">
-      <div class="flex items-center justify-between gap-2">
-        <div class="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--background)] border border-[var(--border)] flex-1">
-          <button type="button" data-mode="origami" class="mode-btn active-pill py-1 rounded text-xs font-medium cursor-pointer">Origami</button>
-          <button type="button" data-mode="sandbox" class="mode-btn py-1 rounded text-xs font-medium text-[var(--muted-foreground)] cursor-pointer">3D Sandbox</button>
-        </div>
-        <button type="button" id="undo-btn" disabled class="px-2 py-1 text-xs rounded border border-[var(--border)] disabled:opacity-40 cursor-pointer">Undo</button>
+      <div class="flex items-start justify-between gap-2">
+        <p id="preset-tagline" class="text-xs text-[var(--muted-foreground)] leading-snug"></p>
+        <button type="button" id="undo-btn" disabled class="px-2 py-1 text-xs rounded border border-[var(--border)] disabled:opacity-40 cursor-pointer shrink-0">Undo</button>
       </div>
-
-      <p id="preset-tagline" class="text-xs text-[var(--muted-foreground)] leading-snug"></p>
       <div id="fbw-note" class="hidden p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs leading-snug"></div>
 
       <div class="pt-2.5 border-t border-[var(--border)] space-y-2">
@@ -335,6 +330,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./src/main.js?v=20261225-15"></script>
+  <script type="module" src="./src/main.js?v=20261225-16"></script>
 </body>
 </html>

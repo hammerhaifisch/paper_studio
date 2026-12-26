@@ -4,10 +4,10 @@
  * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-15';
-import { DEG } from './config.js?v=20261225-15';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261225-15';
-import { sliceAirframeAtSpan } from './physics.js?v=20261225-15';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-16';
+import { DEG } from './config.js?v=20261225-16';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261225-16';
+import { sliceAirframeAtSpan } from './physics.js?v=20261225-16';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -293,8 +293,6 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     solved = solveAirfoilFlowField({
       nHalf,
       alphaRad: aR,
-      isSandbox: Boolean(ir.isSandbox),
-      layersAt: prim.layersAt,
       customProfile: {
         upperNormY: prim.upperNormY,
         lowerNormY: prim.lowerNormY,
@@ -325,8 +323,6 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     label: poly.label,
     pts: poly.ptsXZ.map(([x, z]) => bodyToCanvas(x, z)),
   }));
-  const ventralKeelPoly = centerlinePolys.find((p) => p.kind === 'ventral_keel') || null;
-  const keelPts = ventralKeelPoly ? ventralKeelPoly.pts : null;
 
   // Tandem sliced secondary surfaces (forward canards, aft horizontal tails / strakes)
   const secondaryPolys = slice.secondarySlices.map((sec) => ({
@@ -370,7 +366,6 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     seamPts,
     centerlinePolys,
     secondaryPolys,
-    keelPts,
     rotPt,
     bodyToCanvas,
     streamlines,

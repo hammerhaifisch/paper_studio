@@ -3,11 +3,10 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-15';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-16';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
-  DEFAULT_SANDBOX_SPEC,
   DEFAULT_STUDIO_ORBIT,
   DEG,
   getMaterial,
@@ -18,9 +17,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261225-15';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261225-15';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-15';
+} from './config.js?v=20261225-16';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261225-16';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-16';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,9 +28,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261225-15';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-15';
-import { renderSimulationGuide } from './guide.js?v=20261225-15';
+} from './renderer3d.js?v=20261225-16';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-16';
+import { renderSimulationGuide } from './guide.js?v=20261225-16';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -104,7 +103,7 @@ let spec = {
   mode: DEFAULT_PRESET.mode,
   paper: { sheet: 'a4', material: DEFAULT_PRESET.mat },
   origami: { ...DEFAULT_PRESET.origami },
-  sandbox: { ...DEFAULT_SANDBOX_SPEC },
+  sandbox: DEFAULT_PRESET.sandbox ? { ...DEFAULT_PRESET.sandbox } : null,
 };
 const undoStack = [];
 let latest = null;
@@ -411,11 +410,6 @@ function renderPresetDropdown() {
 
 function renderSliders() {
   const isO = spec.mode === 'origami';
-  document.querySelectorAll('.mode-btn').forEach((b) => {
-    const active = b.dataset.mode === spec.mode;
-    b.classList.toggle('active-pill', active);
-    b.classList.toggle('text-[var(--muted-foreground)]', !active);
-  });
 
   byId('landmark-wrap').style.display = isO ? 'flex' : 'none';
   byId('landmark-chk').checked = spec.origami.landmark_snap;
@@ -496,8 +490,8 @@ function renderOrigamiView() {
             <svg viewBox="0 0 230 240" class="w-full max-w-[210px] h-auto">${simSvg}</svg>
           </div>
           <div class="space-y-2">
-            <h2 class="text-base font-semibold">Current 3D Sandbox Design</h2>
-            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">This design uses freeform 3D parts (detached boom, T-tail, or ballast) that cannot be folded from a single uncut paper sheet. Click <strong>Auto-Fix for Origami</strong> above to compute the closest mathematically foldable single-sheet twin with minimal changes.</p>
+            <h2 class="text-base font-semibold">Multi-Part Airframe</h2>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">This design uses separate parts (detached fuselage boom, T-tail, or nose ballast) that cannot be folded from a single uncut paper sheet. Click <strong>Auto-Fix for Origami</strong> above to compute the closest foldable single-sheet twin with minimal changes.</p>
           </div>
         </div>
       </div>`;
@@ -639,7 +633,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261225-15', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261225-16', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {
@@ -1065,8 +1059,7 @@ function isAtPresetDefault() {
   if (p.mode === 'origami') {
     return Object.keys(p.origami).every((k) => spec.origami[k] === p.origami[k]);
   }
-  const defSb = p.sandbox || DEFAULT_SANDBOX_SPEC;
-  return Object.keys(defSb).every((k) => spec.sandbox[k] === defSb[k]);
+  return Boolean(p.sandbox && spec.sandbox) && Object.keys(p.sandbox).every((k) => spec.sandbox[k] === p.sandbox[k]);
 }
 
 function resetActivePreset() {
@@ -1076,7 +1069,7 @@ function resetActivePreset() {
   spec.mode = p.mode;
   spec.paper.material = p.mat;
   spec.origami = { ...p.origami };
-  spec.sandbox = { ...(p.sandbox || DEFAULT_SANDBOX_SPEC) };
+  spec.sandbox = p.sandbox ? { ...p.sandbox } : null;
   activeFoldStep = 1;
   renderSliders();
   recompute();
@@ -1096,7 +1089,7 @@ function init() {
     spec.mode = p.mode;
     spec.paper.material = p.mat;
     spec.origami = { ...p.origami };
-    if (p.sandbox) spec.sandbox = { ...p.sandbox };
+    spec.sandbox = p.sandbox ? { ...p.sandbox } : null;
     activeFoldStep = 1;
     renderPresetDropdown();
     renderSliders();
@@ -1104,13 +1097,6 @@ function init() {
   });
 
   document.querySelectorAll('.view-tab').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
-  document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => {
-    if (spec.mode === b.dataset.mode) return;
-    pushUndo();
-    spec.mode = b.dataset.mode;
-    renderSliders();
-    recompute();
-  }));
   byId('material-select').addEventListener('change', (e) => { pushUndo(); spec.paper.material = e.target.value; recompute(); });
   byId('sheet-select').addEventListener('change', (e) => { pushUndo(); spec.paper.sheet = e.target.value; recompute(); });
   byId('landmark-chk').addEventListener('change', (e) => { spec.origami.landmark_snap = e.target.checked; recompute(); });

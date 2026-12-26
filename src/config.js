@@ -118,22 +118,6 @@ export const SANDBOX_SLIDERS = Object.freeze({
   ],
 });
 
-/** Baseline 3D Sandbox parameters used when switching an origami preset into freeform 3D mode. */
-export const DEFAULT_SANDBOX_SPEC = Object.freeze({
-  wingspan_mm: 215,
-  root_chord_mm: 215,
-  tip_chord_mm: 55,
-  sweep_deg: 46,
-  dihedral_deg: 6.5,
-  camber_pct: 2.5,
-  tail_span_mm: 0,
-  fin_height_mm: 22,
-  winglet_height_mm: 12,
-  elevator_deg: 5.5,
-  ballast_grams: 1.6,
-  ballast_x_pct: 16,
-});
-
 export const CHAMBER_IDS = Object.freeze([
   'calm_glide',
   'headwind',
@@ -146,7 +130,7 @@ export const CHAMBER_IDS = Object.freeze([
 export const DEFAULT_STUDIO_ORBIT = Object.freeze({ theta: 0.68, phi: 1.08, radius: 0.48 });
 export const DEFAULT_CHAMBER_ORBIT = Object.freeze({ theta: 1.75, phi: 1.18, distMul: 1.0 });
 
-/** Fourteen aircraft presets spanning classic paper gliders, supersonic/stealth jets, forward-swept FBW, spaceplane, and 3D sandbox. */
+/** Fourteen aircraft presets spanning classic paper gliders, supersonic/stealth jets, forward-swept FBW, spaceplane, and balsa T-tail sailplane. */
 export const PRESETS = Object.freeze([
   {
     id: 'nakamura_lock',
@@ -294,7 +278,7 @@ export const PRESETS = Object.freeze([
   {
     id: 'balsa_glider',
     name: 'Balsa T-Tail Sailplane (Brittle)',
-    cat: '3D Sandbox',
+    cat: 'Sailplane',
     catCol: '#b45309',
     mat: 'balsa',
     mode: 'sandbox',

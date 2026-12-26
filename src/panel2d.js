@@ -11,7 +11,7 @@
  *   - Smooth adaptive RK4 streamlines colored and paced by local Bernoulli speed
  */
 
-import { clamp } from './math.js?v=20261225-15';
+import { clamp } from './math.js?v=20261225-16';
 
 const TWO_PI = 2 * Math.PI;
 const INV_2PI = 1 / TWO_PI;
@@ -465,29 +465,17 @@ function findStagnationSeedY(flow, xStart, xMid, yMid) {
  * Solve the full 2D potential-flow airfoil problem and integrate smooth adaptive RK4 streamlines
  * spanning [xStart, xEnd] in unit-chord aerodynamic coordinates.
  */
-export function solveAirfoilFlowField(params) {
-  const {
-    nHalf = 26,
-    alphaRad,
-    camber,
-    elevRad,
-    isSandbox,
-    layersAt,
-    stepU,
-    customProfile = null,
-    xStart,
-    xEnd,
-    rowStepChord,
-  } = params;
-
+export function solveAirfoilFlowField({
+  nHalf = 26,
+  alphaRad,
+  customProfile,
+  xStart,
+  xEnd,
+  rowStepChord,
+}) {
   const panelGeom = buildAirfoilPanels({
     nHalf,
     alphaRad,
-    camber,
-    elevRad,
-    isSandbox,
-    layersAt,
-    stepU,
     customProfile,
   });
   const flow = solveHessSmith(panelGeom);

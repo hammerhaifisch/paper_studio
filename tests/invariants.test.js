@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEFAULT_SANDBOX_SPEC, DEG, getMaterial, getPreset, getSheet, PRESETS } from '../src/config.js';
+import { DEG, getMaterial, getPreset, getSheet, PRESETS } from '../src/config.js';
 import { applyCoachFix, evaluateAll } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
 import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays } from '../src/renderer3d.js';
@@ -27,7 +27,7 @@ function specFromPreset(preset) {
     mode: preset.mode,
     paper: { sheet: 'a4', material: preset.mat },
     origami: { ...preset.origami },
-    sandbox: { ...(preset.sandbox || DEFAULT_SANDBOX_SPEC) },
+    sandbox: preset.sandbox ? { ...preset.sandbox } : null,
   };
 }
 
@@ -371,7 +371,7 @@ test('Airfoil view matches exact 3D wing, dorsal body facets/nacelles, tandem ta
 
     if (preset.mode === 'sandbox') {
       assert.ok(tcOut > 0.075 && tcOut < 0.115, `${preset.id} sandbox t/c=${(tcOut * 100).toFixed(2)}% should be ~9%`);
-      assert.equal(gIn.keelPts, null, 'Sandbox balsa glider should use fuselage_boom rather than origami ventral_keel');
+      assert.equal(gIn.centerlinePolys.some((p) => p.kind === 'ventral_keel'), false, 'Balsa glider should use fuselage_boom rather than origami ventral_keel');
       assert.equal(Math.abs(gIn.effElevDeg) < 1e-6, true, 'Tailed balsa glider main wing should report 0 deg TE reflex');
       assert.equal(gIn.secondaryPolys.some((s) => s.label === 'T-Tail'), true, 'Balsa glider at 8% span must slice elevated T-Tail');
       assert.equal(gIn.centerlinePolys.some((p) => p.kind === 'fuselage_boom'), true, 'Balsa glider must project full fuselage boom');
@@ -411,15 +411,16 @@ test('Airfoil view matches exact 3D wing, dorsal body facets/nacelles, tandem ta
   assert.equal(gX29.secondaryPolys.some((s) => s.role === 'tail'), true, 'X-29 at 22% span must slice aft strake');
 
   // 3. Exact rigid-body pitch alignment: ventral keel top follows pitched Z=0 axis and aft edge is strictly perpendicular
-  assert.ok(gSr30.keelPts && gSr30.keelPts.length === 4, 'SR-71 should project untruncated 4-corner centerline keel');
+  const srKeel = gSr30.centerlinePolys.find((p) => p.kind === 'ventral_keel');
+  assert.ok(srKeel && srKeel.pts.length === 4, 'SR-71 should project untruncated 4-corner centerline keel');
   const pRef0 = gSr30.bodyToCanvas(0, 0);
   const pRef1 = gSr30.bodyToCanvas(0.20, 0);
   const dxAxis = pRef1[0] - pRef0[0];
   const dyAxis = pRef1[1] - pRef0[1];
-  const dxK = gSr30.keelPts[1][0] - gSr30.keelPts[0][0];
-  const dyK = gSr30.keelPts[1][1] - gSr30.keelPts[0][1];
-  const dxAft = gSr30.keelPts[2][0] - gSr30.keelPts[1][0];
-  const dyAft = gSr30.keelPts[2][1] - gSr30.keelPts[1][1];
+  const dxK = srKeel.pts[1][0] - srKeel.pts[0][0];
+  const dyK = srKeel.pts[1][1] - srKeel.pts[0][1];
+  const dxAft = srKeel.pts[2][0] - srKeel.pts[1][0];
+  const dyAft = srKeel.pts[2][1] - srKeel.pts[1][1];
   const topAngDiffDeg = Math.abs(Math.atan2(dyK, dxK) - Math.atan2(dyAxis, dxAxis)) * (180 / Math.PI);
   const aftDot = Math.abs((dxAft * dxAxis + dyAft * dyAxis) / (Math.hypot(dxAft, dyAft) * Math.hypot(dxAxis, dyAxis)));
   assert.ok(topAngDiffDeg < 1e-6, `Keel top must align exactly with pitched body X-axis (got ${topAngDiffDeg}°)`);
