@@ -334,21 +334,27 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
   assert.equal(crackedSpec.paper.material, 'heavy120');
 });
 
-test('Side Airfoil Slice chord scales with exact multi-segment B-2 sawtooth cross-section', () => {
+test('Side Airfoil Slice tracks exact B-2 sawtooth chord and trailing-edge zig-zag in longitudinal coordinates', () => {
   const b2Spec = specFromPreset(getPreset('b2_spirit'));
   const { ir } = evaluateAll(b2Spec, 7.0, 7.0);
-  const gRoot = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 5 });
-  const gMid = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 36 });
-  const gNotch = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 54 });
+  const g05 = computeAirfoilSliceGeometry(740, 168, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 5 });
+  const g18 = computeAirfoilSliceGeometry(740, 168, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 18 });
+  const g36 = computeAirfoilSliceGeometry(740, 168, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 36 });
+  const g54 = computeAirfoilSliceGeometry(740, 168, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 54 });
+  const g90 = computeAirfoilSliceGeometry(740, 168, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 90 });
 
-  assert.ok(gRoot.chordMm > gMid.chordMm + 15, `Expected B-2 root chord (${gRoot.chordMm.toFixed(1)}mm) > mid chord (${gMid.chordMm.toFixed(1)}mm)`);
-  assert.ok(gMid.chordMm > gNotch.chordMm + 15, `Expected B-2 mid sawtooth chord (${gMid.chordMm.toFixed(1)}mm) > outer notch (${gNotch.chordMm.toFixed(1)}mm)`);
-  assert.ok(gRoot.chLen > gMid.chLen + 30 && gMid.chLen > gNotch.chLen + 30, 'Rendered slice pixel chord must visibly scale across B-2 sawtooth');
+  // Parallel ±33° B-2 stealth planform: chord steps down at notches (84 -> 59 -> 28 mm) while TE visibly zig-zags aft/forward
+  assert.ok(g05.chordMm > g36.chordMm + 15 && g36.chordMm > g54.chordMm + 15, 'B-2 chord should step down across sawtooth notches');
+  assert.ok(g05.tePx > g18.tePx + 20, 'TE should retract left into first W-notch (5% -> 18%)');
+  assert.ok(g36.tePx > g18.tePx + 20, 'TE should extend right onto mid-wing W-peak (18% -> 36%)');
+  assert.ok(g36.tePx > g54.tePx + 20, 'TE should retract left into second W-notch (36% -> 54%)');
+  assert.ok(g90.tePx > g54.tePx + 30, 'TE should sweep right along outer wing (54% -> 90%)');
 });
 
-test('educational How Paper Studio Works guide renders heading, SVG illustrations, further reading, and no em-dashes', () => {
+test('educational How Paper Studio Works guide renders heading, airfoil definition, SVG illustrations, further reading, and no em-dashes', () => {
   const html = renderSimulationGuide();
   assert.ok(html.includes('id="guide-title"'), 'Guide must include accessible dialog title');
+  assert.ok(html.includes('called an <strong>airfoil</strong>'), 'Guide should explicitly define airfoil');
   assert.ok((html.match(/<svg\b/g) || []).length >= 4, 'Guide should include at least 4 inline SVG illustrations');
   assert.ok(html.includes('Further Reading'), 'Guide should include further reading citations');
   assert.ok(html.includes('method="dialog"'), 'Guide close control should use native form method="dialog"');

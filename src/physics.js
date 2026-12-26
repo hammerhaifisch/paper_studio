@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-12';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-12';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-12';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-13';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-13';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-13';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -1263,6 +1263,8 @@ export function sampleWingSectionAtSpan(ir, spanFrac) {
   }
 
   let maxChordM = 0.015;
+  let minLeX = Infinity;
+  let maxTeX = -Infinity;
   let chosen = wingQuads[0];
   let bestDist = Infinity;
 
@@ -1271,6 +1273,8 @@ export function sampleWingSectionAtSpan(ir, spanFrac) {
     const cOut = Math.abs(q.te_out[0] - q.le_out[0]);
     if (cIn > maxChordM) maxChordM = cIn;
     if (cOut > maxChordM) maxChordM = cOut;
+    minLeX = Math.min(minLeX, q.le_in[0], q.le_out[0]);
+    maxTeX = Math.max(maxTeX, q.te_in[0], q.te_out[0]);
 
     const yMin = Math.min(q.le_in[1], q.le_out[1]);
     const yMax = Math.max(q.le_in[1], q.le_out[1]);
@@ -1292,12 +1296,16 @@ export function sampleWingSectionAtSpan(ir, spanFrac) {
   const xTe = chosen.te_in[0] + v * (chosen.te_out[0] - chosen.te_in[0]);
   const zLe = chosen.le_in[2] + v * (chosen.le_out[2] - chosen.le_in[2]);
   const chordM = Math.max(0.015, xTe - xLe);
+  const wingSpanX = Math.max(0.025, maxTeX - minLeX);
 
   return {
     sf,
     yM: yTarget,
     xLe,
     xTe,
+    minLeX,
+    maxTeX,
+    wingSpanX,
     chordM,
     maxChordM,
     chordRatio: clamp(chordM / maxChordM, 0.22, 1.0),

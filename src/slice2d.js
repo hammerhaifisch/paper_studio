@@ -4,10 +4,10 @@
  * 2. The dedicated full-width Side Airfoil Slice panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-12';
-import { DEG } from './config.js?v=20261225-12';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261225-12';
-import { sampleWingSectionAtSpan } from './physics.js?v=20261225-12';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-13';
+import { DEG } from './config.js?v=20261225-13';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261225-13';
+import { sampleWingSectionAtSpan } from './physics.js?v=20261225-13';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -195,16 +195,23 @@ function sampleStreamlineByTime(sl, uTime) {
 /**
  * Compute (and memoize) the exact 2D Hess-Smith potential-flow solution and smooth adaptive RK4
  * streamlines mapped into canvas pixel coordinates for the Side Airfoil Slice panel.
- * Scales chord length proportionally to the true local wing chord at `slicePct` so tapered,
- * delta, and sawtooth trailing edges visibly lengthen and shorten as the span cut moves.
+ * Places the airfoil at its true longitudinal [xLe, xTe] position within the wing's overall
+ * nose-to-tail span, so wing sweep and trailing-edge sawtooth zig-zags move and scale accurately.
  */
 export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct }) {
   const compact = w < 440;
-  const cx = w * 0.48;
-  const cy = h * 0.54;
+  const cy = h * 0.52;
   const sec = sampleWingSectionAtSpan(ir, slicePct / 100);
-  const maxChLen = clamp(w * (compact ? 0.48 : 0.42), 140, 320);
-  const chLen = clamp(maxChLen * sec.chordRatio, compact ? 54 : 78, maxChLen);
+  const zoneW = clamp(Math.min(w * (compact ? 0.62 : 0.58), h * (compact ? 2.3 : 2.55)), 150, 420);
+  const zoneLeft = w * 0.51 - 0.5 * zoneW;
+  const zoneRight = zoneLeft + zoneW;
+  const wingSpanX = Math.max(0.025, sec.wingSpanX || sec.chordM);
+  const minLeX = sec.minLeX ?? sec.xLe;
+  const lePx = zoneLeft + ((sec.xLe - minLeX) / wingSpanX) * zoneW;
+  const tePx = zoneLeft + ((sec.xTe - minLeX) / wingSpanX) * zoneW;
+  const chLen = clamp(tePx - lePx, compact ? 42 : 56, zoneW);
+  const cx = clamp(0.5 * (lePx + tePx), zoneLeft + 0.5 * chLen, zoneRight - 0.5 * chLen);
+
   const aR = clamp(wtAlphaDeg, -12, 28) * DEG;
   const cam = sec.camber;
   const elevR = sec.elevRad;
@@ -222,6 +229,7 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const key = [
     Math.round(w / 4),
     Math.round(h / 4),
+    Math.round(cx / 3),
     Math.round(chLen / 2),
     spec.mode,
     Math.round(wtAlphaDeg * 20),
@@ -285,7 +293,9 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   }));
 
   return {
-    compact, cx, cy, chLen, chordMm: sec.chordM * 1000, chordRatio: sec.chordRatio,
+    compact, cx, cy, chLen, zoneLeft, zoneRight, lePx: cx - 0.5 * chLen, tePx: cx + 0.5 * chLen,
+    chordMm: sec.chordM * 1000, chordRatio: sec.chordRatio,
+    xLeMm: sec.xLe * 1000, xTeMm: sec.xTe * 1000,
     aR, elevR, layersAt, keelRatio, stepU, segs,
     upperPts, lowerPts, keelPts, rotPt, streamlines, flow: solved.flow,
   };
@@ -310,7 +320,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   }
 
   const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct });
-  const { compact, cx, cy, chLen, chordMm, layersAt, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
+  const { compact, cx, cy, chLen, zoneLeft, zoneRight, lePx, tePx, chordMm, layersAt, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
 
   const teStr = `${ir.geom.elevDeg >= 0 ? '+' : ''}${ir.geom.elevDeg.toFixed(1)}°`;
   const cStr = `${Math.round(chordMm)} mm`;
@@ -338,6 +348,39 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   for (let gy = gStep; gy < h; gy += gStep) {
     ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
   }
+
+  // Subtle longitudinal Nose-to-Tail footprint bar showing true LE/TE sweep & sawtooth position
+  const barY = h - 10;
+  ctx.save();
+  ctx.strokeStyle = pal.muted;
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(zoneLeft, barY);
+  ctx.lineTo(zoneRight, barY);
+  ctx.moveTo(zoneLeft, barY - 3);
+  ctx.lineTo(zoneLeft, barY + 3);
+  ctx.moveTo(zoneRight, barY - 3);
+  ctx.lineTo(zoneRight, barY + 3);
+  ctx.stroke();
+
+  ctx.strokeStyle = pal.primary;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(lePx, barY);
+  ctx.lineTo(tePx, barY);
+  ctx.stroke();
+
+  ctx.fillStyle = pal.muted;
+  ctx.globalAlpha = 0.72;
+  ctx.font = '600 9.5px monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText('NOSE', zoneLeft - 6, barY + 3);
+  ctx.textAlign = 'left';
+  ctx.fillText('TAIL', zoneRight + 6, barY + 3);
+  ctx.restore();
 
   // Horizontal incoming freestream arrows V∞ (airfoil pitches by alpha against horizontal flow)
   const inX = 14;

@@ -4,9 +4,9 @@
  * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-12';
-import { DEG } from './config.js?v=20261225-12';
-import { sampleWingSectionAtSpan } from './physics.js?v=20261225-12';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-13';
+import { DEG } from './config.js?v=20261225-13';
+import { sampleWingSectionAtSpan } from './physics.js?v=20261225-13';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -710,22 +710,48 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     const zBaseS = sec.zBase;
     const sliceCol = [0.15, 0.56, 0.99, 0.98];
     const layersAt = sf < 0.24 ? Math.max(sec.layers, ir.mass.noseLayers) : sec.layers;
-    const halfH = 0.5 * clamp(ir.mass.thickM * layersAt * 1.6, 0.00055, 0.0026) + 0.0007;
+    const halfH = 0.5 * clamp(ir.mass.thickM * layersAt * 1.6, 0.00055, 0.0026) + 0.0009;
     const stepU = clamp(g.effNoseRatio * 0.95, 0.20, 0.62);
+
+    // Check whether any dorsal nose_fold fairing covers this spanwise station so the cut hugs its top cleanly
+    const dorsalQuads = ir.quads.filter((q) => {
+      if (q.role !== 'nose_fold' || q.side <= 0) return false;
+      const yMin = Math.min(q.le_in[1], q.le_out[1]);
+      const yMax = Math.max(q.le_in[1], q.le_out[1]);
+      return yS >= yMin - 1e-4 && yS <= yMax + 1e-4;
+    });
+
     let prevTop = null, prevBot = null;
-    for (let i = 0; i <= 14; i++) {
-      const u = i / 14;
+    for (let i = 0; i <= 16; i++) {
+      const u = i / 16;
       const gx = xLeS + u * chordS;
       const dzCam = 4.0 * sec.camber * chordS * u * (1 - u);
       const dzElev = u > 0.78 ? (u - 0.78) * chordS * Math.sin(sec.elevRad) : 0;
       const localHalf = halfH * (u < stepU ? 1.0 : 0.65);
-      const pTop = [-(gx - cgx), zBaseS + dzCam + dzElev + localHalf - cgz, yS];
-      const pBot = [-(gx - cgx), zBaseS + dzCam + dzElev - localHalf - cgz, yS];
+      let zTop = zBaseS + dzCam + dzElev + localHalf;
+      const zBot = zBaseS + dzCam + dzElev - localHalf;
+
+      for (const dq of dorsalQuads) {
+        const dy = dq.le_out[1] - dq.le_in[1];
+        const v = Math.abs(dy) > 1e-6 ? clamp((yS - dq.le_in[1]) / dy, 0, 1) : 0;
+        const dxLe = dq.le_in[0] + v * (dq.le_out[0] - dq.le_in[0]);
+        const dxTe = dq.te_in[0] + v * (dq.te_out[0] - dq.te_in[0]);
+        if (gx >= dxLe - 0.002 && gx <= dxTe + 0.002) {
+          const ud = clamp((gx - dxLe) / Math.max(1e-4, dxTe - dxLe), 0, 1);
+          const dzLe = dq.le_in[2] + v * (dq.le_out[2] - dq.le_in[2]);
+          const dzTe = dq.te_in[2] + v * (dq.te_out[2] - dq.te_in[2]);
+          const zDorsal = dzLe + ud * (dzTe - dzLe) + ir.tunnel.tipFlexM * sf * sf + 0.0022;
+          if (zDorsal > zTop) zTop = zDorsal;
+        }
+      }
+
+      const pTop = [-(gx - cgx), zTop - cgz, yS];
+      const pBot = [-(gx - cgx), zBot - cgz, yS];
       if (prevTop) {
         pushLine(lines, prevTop, pTop, sliceCol);
         pushLine(lines, prevBot, pBot, sliceCol);
       }
-      if (i === 0 || i === 14) pushLine(lines, pTop, pBot, sliceCol);
+      if (i === 0 || i === 16) pushLine(lines, pTop, pBot, sliceCol);
       prevTop = pTop;
       prevBot = pBot;
     }

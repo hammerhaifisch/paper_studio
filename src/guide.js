@@ -96,7 +96,7 @@ export function renderSimulationGuide() {
           <h2 class="text-sm sm:text-base font-semibold">Lift and Airflow</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          When a wing meets oncoming air at a slight upward tilt (its <strong>angle of attack, α</strong>) or has a gentle arch (<strong>camber</strong>), it turns the airstream downward. By Newton's third law, the air pushes the wing upward. Over the curved top surface, air accelerates and its pressure drops, while air below moves slower and stays at higher pressure. Adding up those pressure differences across every patch of paper gives the wing's lift.
+          Imagine slicing a wing straight from nose to tail and looking at the cut edge from the side. That side-view cross-section is called an <strong>airfoil</strong>, and its front-to-back length is the <strong>chord</strong>. When an airfoil meets oncoming air at a slight upward tilt (its <strong>angle of attack, α</strong>) or curves gently upward (<strong>camber</strong>), it deflects the airstream downward. By Newton's third law, the air pushes the wing upward. Over the curved top surface, air speeds up and its pressure drops, while air underneath moves slower at higher pressure. Adding up those pressure differences across every patch of paper produces lift.
         </p>
 
         <figure class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
