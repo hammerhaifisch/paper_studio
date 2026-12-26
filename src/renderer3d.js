@@ -4,8 +4,9 @@
  * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-9';
-import { DEG } from './config.js?v=20261225-9';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-12';
+import { DEG } from './config.js?v=20261225-12';
+import { sampleWingSectionAtSpan } from './physics.js?v=20261225-12';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -501,11 +502,12 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
       const yf = yFracs[ci];
       const absY = Math.min(1, Math.abs(yf));
       const isTip = Math.abs(yf) > 0.92;
-      const xLeLoc = g.xLe0 + absY * (g.xLe2 - g.xLe0);
-      const xTeLoc = g.xTe0 + absY * (g.xTe2 - g.xTe0);
-      const chordLoc = Math.max(0.025, xTeLoc - xLeLoc);
+      const secLoc = sampleWingSectionAtSpan(ir, absY);
+      const xLeLoc = secLoc.xLe;
+      const xTeLoc = secLoc.xTe;
+      const chordLoc = Math.max(0.022, secLoc.chordM);
       const xMidLoc = 0.5 * (xLeLoc + xTeLoc);
-      const zDihedLoc = absY * hs * Math.tan(g.dihedDeg * DEG) + ir.tunnel.tipFlexM * absY * absY;
+      const zDihedLoc = secLoc.zBase;
       const zLevels = isTip ? [0.004 + g.wingletH * 0.65] : [-0.014, 0.016];
 
       for (const zBase of zLevels) {
@@ -520,12 +522,12 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
 
           const uWing = (gx - xLeLoc) / chordLoc;
           const overWing = Math.exp(-Math.pow((gx - xMidLoc) / (0.65 * chordLoc), 2));
-          gz += (zBase > 0 ? (0.009 + g.wingCam * 0.24) : -(0.004 + g.wingCam * 0.06)) * overWing * (0.45 + 0.55 * clamp(liftStrength + 0.3, 0, 1.8));
+          gz += (zBase > 0 ? (0.009 + secLoc.camber * 0.24) : -(0.004 + secLoc.camber * 0.06)) * overWing * (0.45 + 0.55 * clamp(liftStrength + 0.3, 0, 1.8));
 
           let vNorm = 1.0;
           if (!isTip) {
             const liftTerm = clamp(liftStrength, -0.3, 1.5);
-            vNorm += (zBase > 0 ? (0.20 * liftTerm + g.wingCam * 3.8) : -(0.12 * Math.max(0, liftTerm) + 0.06)) * overWing;
+            vNorm += (zBase > 0 ? (0.20 * liftTerm + secLoc.camber * 3.8) : -(0.12 * Math.max(0, liftTerm) + 0.06)) * overWing;
           } else if (gx > xLeLoc + 0.25 * chordLoc) {
             vNorm += 0.24 * wingletDamp * clamp(Math.abs(liftStrength), 0.15, 1.4);
           }
@@ -538,7 +540,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           const teStart = xLeLoc + 0.68 * chordLoc;
           if (gx > teStart && !isTip) {
             const aftTe = (gx - teStart) / len;
-            gz += Math.sin(elevR) * Math.min(0.95, aftTe * 1.55) * 0.058;
+            gz += Math.sin(secLoc.elevRad) * Math.min(0.95, aftTe * 1.55) * 0.058;
           }
 
           const aft = Math.max(0, (gx - xLeLoc) / len);
@@ -548,7 +550,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           if (!isTip && uWing > -0.25 && uWing < 1.25) {
             const uCl = clamp(uWing, 0, 1);
             const envW = Math.exp(-Math.pow(Math.max(0, -uWing, uWing - 1) / 0.14, 2));
-            const zWing = zDihedLoc + 4.0 * g.wingCam * chordLoc * uCl * (1 - uCl) + (uCl > 0.78 ? (uCl - 0.78) * chordLoc * Math.sin(elevR) : 0);
+            const zWing = zDihedLoc + 4.0 * secLoc.camber * chordLoc * uCl * (1 - uCl) + (uCl > 0.78 ? (uCl - 0.78) * chordLoc * Math.sin(secLoc.elevRad) : 0);
             const dorsalBump = (zBase > 0 && absY < 0.25) ? 0.018 * Math.sin(uCl * Math.PI) * (1 - absY / 0.25) : 0;
             const eps = 0.0045;
             if (zBase > 0) {
@@ -605,46 +607,117 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     }
   }
 
-  // Lift (CP), Drag (CP aft), and Weight (CG down) vectors
+  // Distributed aerodynamic Lift & Drag vectors across lifting surfaces + Weight at CG
   let anchors = null;
   if (showForces) {
-    const cpX = -(ir.derivs.npX - cgx);
-    const fScale = 0.068 / Math.max(0.03, ir.tunnel.weightN);
-    const liftLen = clamp(ir.tunnel.liftN * fScale, -0.09, 0.115);
-    const dragLen = clamp(ir.tunnel.dragN * fScale * 2.0, 0.018, 0.105);
-    const wtLen = clamp(ir.tunnel.weightN * fScale, 0.045, 0.085);
+    const fScale = 0.064 / Math.max(0.03, ir.tunnel.weightN);
+    const baseLiftLen = clamp(ir.tunnel.liftN * fScale, -0.080, 0.095);
+    const baseDragLen = clamp(ir.tunnel.dragN * fScale * 1.85, 0.014, 0.078);
+    const wtLen = clamp(ir.tunnel.weightN * fScale, 0.042, 0.082);
 
-    const cpBase = [cpX, 0.008, 0];
-    const liftTip = [cpX, 0.008 + liftLen, 0];
-    const dragTip = [cpX - dragLen, 0.008, 0];
-    const cgBase = [0, 0.004, 0];
-    const wtTip = [0, 0.004 - wtLen, 0];
+    const liftUpCol = [0.12, 0.78, 0.44, 0.88];
+    const liftDownCol = [0.92, 0.56, 0.14, 0.86];
+    const dragCol = [0.92, 0.56, 0.14, 0.84];
+    const wtCol = [0.88, 0.26, 0.24, 0.94];
 
-    pushArrow(tris, cpBase, liftTip, 0.0028, [0.12, 0.76, 0.44, 0.95]);
-    pushArrow(tris, cpBase, dragTip, 0.0024, [0.92, 0.56, 0.14, 0.95]);
-    pushArrow(tris, cgBase, wtTip, 0.0026, [0.88, 0.26, 0.24, 0.95]);
+    const spanFracs = [0.14, 0.32, 0.50, 0.68, 0.86];
+    const chordFracs = [
+      { u: 0.26, weight: 1.05, reflexSign: 0.0 },
+      { u: 0.72, weight: 0.46, reflexSign: -0.58 },
+    ];
 
-    anchors = { cpBase, liftTip, dragTip, cgBase, wtTip };
+    let peakLiftTip = [-(ir.derivs.npX - cgx), 0.012 + baseLiftLen, 0];
+    let maxLiftY = -Infinity;
+
+    for (const sf of spanFracs) {
+      const sec = sampleWingSectionAtSpan(ir, sf);
+      const spanLoad = Math.sqrt(Math.max(0.08, 1 - 0.84 * sf * sf));
+      const chordScale = clamp(sec.chordRatio, 0.35, 1.0);
+
+      for (const side of [1, -1]) {
+        const gy = side * sec.yM;
+        for (const cf of chordFracs) {
+          const gx = sec.xLe + cf.u * sec.chordM;
+          const dzCam = 4.0 * sec.camber * sec.chordM * cf.u * (1 - cf.u);
+          const dzElev = cf.u > 0.78 ? (cf.u - 0.78) * sec.chordM * Math.sin(sec.elevRad) : 0;
+          const gz = sec.zBase + dzCam + dzElev + 0.0022;
+
+          // Local load reflects spanwise taper, elliptical roll-off, chordwise suction peak, and TE reflex trim
+          const reflexShift = cf.reflexSign * Math.sin(sec.elevRad) * 0.065;
+          const vecLen = baseLiftLen * spanLoad * chordScale * cf.weight + reflexShift;
+          if (Math.abs(vecLen) < 0.006) continue;
+
+          const basePt = [-(gx - cgx), gz - cgz, gy];
+          const tipPt = [basePt[0], basePt[1] + vecLen, basePt[2]];
+          pushArrow(tris, basePt, tipPt, 0.00105, vecLen >= 0 ? liftUpCol : liftDownCol);
+          if (side === 1 && cf.u === 0.26 && tipPt[1] > maxLiftY) {
+            maxLiftY = tipPt[1];
+            peakLiftTip = tipPt;
+          }
+        }
+      }
+    }
+
+    // Also place distributed load arrows on horizontal tails and forward canards when present
+    for (const q of ir.quads) {
+      if (q.role !== 'tail' && q.role !== 'canard') continue;
+      for (const v of [0.32, 0.72]) {
+        const leX = q.le_in[0] + v * (q.le_out[0] - q.le_in[0]);
+        const teX = q.te_in[0] + v * (q.te_out[0] - q.te_in[0]);
+        const gy = q.le_in[1] + v * (q.le_out[1] - q.le_in[1]);
+        const gz = q.le_in[2] + v * (q.le_out[2] - q.le_in[2]) + 0.002;
+        const gx = leX + 0.35 * (teX - leX);
+        const auxScale = q.role === 'canard' ? 0.55 : 0.42;
+        const vecLen = baseLiftLen * auxScale - Math.sin(q.elevRad) * 0.055;
+        if (Math.abs(vecLen) < 0.005) continue;
+        const basePt = [-(gx - cgx), gz - cgz, gy];
+        const tipPt = [basePt[0], basePt[1] + vecLen, basePt[2]];
+        pushArrow(tris, basePt, tipPt, 0.00095, vecLen >= 0 ? liftUpCol : liftDownCol);
+      }
+    }
+
+    // Distributed drag vectors trailing aft across the span (center + mid + outer wing)
+    let centerDragTip = [-(g.xTe0 - cgx) - baseDragLen, 0.006, 0];
+    const dragStations = [0.0, -0.34, 0.34, -0.70, 0.70];
+    for (const yf of dragStations) {
+      const absSf = Math.abs(yf);
+      const sec = sampleWingSectionAtSpan(ir, absSf);
+      const gx = sec.xTe + 0.002;
+      const gy = yf * hs;
+      const gz = sec.zBase + (sec.chordM * 0.22 * Math.sin(sec.elevRad)) + 0.001;
+      const dLen = baseDragLen * (0.55 + 0.45 * sec.chordRatio) * (absSf === 0 ? 1.05 : 0.82);
+      const basePt = [-(gx - cgx), gz - cgz, gy];
+      const tipPt = [basePt[0] - dLen, basePt[1], basePt[2]];
+      pushArrow(tris, basePt, tipPt, 0.00105, dragCol);
+      if (absSf === 0) centerDragTip = tipPt;
+    }
+
+    // Net Weight (gravity) acting downward at the Center of Gravity
+    const cgBase = [0, 0.002, 0];
+    const wtTip = [0, 0.002 - wtLen, 0];
+    pushArrow(tris, cgBase, wtTip, 0.0022, wtCol);
+
+    anchors = { cpBase: cgBase, liftTip: peakLiftTip, dragTip: centerDragTip, cgBase, wtTip };
   }
 
-  // Active spanwise cross-section cut outline on the 3D wing
+  // Active spanwise cross-section cut outline on the 3D wing (exact multi-segment / sawtooth contour)
   if (showSlice) {
     const sf = clamp(slicePct / 100, 0.05, 0.94);
-    const yS = sf * hs;
-    const xLeS = g.xLe0 + sf * (g.xLe2 - g.xLe0);
-    const xTeS = g.xTe0 + sf * (g.xTe2 - g.xTe0);
-    const chordS = Math.max(0.025, xTeS - xLeS);
-    const zBaseS = yS * Math.tan(g.dihedDeg * DEG) + ir.tunnel.tipFlexM * sf * sf;
+    const sec = sampleWingSectionAtSpan(ir, sf);
+    const yS = sec.yM;
+    const xLeS = sec.xLe;
+    const chordS = sec.chordM;
+    const zBaseS = sec.zBase;
     const sliceCol = [0.15, 0.56, 0.99, 0.98];
-    const layersAt = sf < 0.30 ? ir.mass.noseLayers : sf < 0.52 ? ir.mass.wingLayers : 1.0;
+    const layersAt = sf < 0.24 ? Math.max(sec.layers, ir.mass.noseLayers) : sec.layers;
     const halfH = 0.5 * clamp(ir.mass.thickM * layersAt * 1.6, 0.00055, 0.0026) + 0.0007;
     const stepU = clamp(g.effNoseRatio * 0.95, 0.20, 0.62);
     let prevTop = null, prevBot = null;
     for (let i = 0; i <= 14; i++) {
       const u = i / 14;
       const gx = xLeS + u * chordS;
-      const dzCam = 4.0 * g.wingCam * chordS * u * (1 - u);
-      const dzElev = u > 0.78 ? (u - 0.78) * chordS * Math.sin(g.elevDeg * DEG) : 0;
+      const dzCam = 4.0 * sec.camber * chordS * u * (1 - u);
+      const dzElev = u > 0.78 ? (u - 0.78) * chordS * Math.sin(sec.elevRad) : 0;
       const localHalf = halfH * (u < stepU ? 1.0 : 0.65);
       const pTop = [-(gx - cgx), zBaseS + dzCam + dzElev + localHalf - cgz, yS];
       const pBot = [-(gx - cgx), zBaseS + dzCam + dzElev - localHalf - cgz, yS];

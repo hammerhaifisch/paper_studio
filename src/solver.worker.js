@@ -4,7 +4,7 @@
  * exact 3D VLM + 2D Viscous BL + RK4 6-DOF trajectories off-thread.
  */
 
-import { evaluateTier1 } from './tier1.js?v=20261225-9';
+import { evaluateTier1 } from './tier1.js?v=20261225-12';
 
 self.onmessage = ({ data }) => {
   const { jobId, spec, wtSpeed, wtAlphaDeg } = data;

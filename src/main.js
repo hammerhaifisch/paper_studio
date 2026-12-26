@@ -3,7 +3,7 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-9';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-12';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261225-9';
-import { applyCoachFix, evaluateAll } from './physics.js?v=20261225-9';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-9';
+} from './config.js?v=20261225-12';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261225-12';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-12';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,9 +29,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261225-9';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-9';
-import { renderSimulationGuide } from './guide.js?v=20261225-10';
+} from './renderer3d.js?v=20261225-12';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-12';
+import { renderSimulationGuide } from './guide.js?v=20261225-12';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -97,12 +97,13 @@ function statusStyle(status) {
   return `color:${colorVar};border-color:${colorVar};`;
 }
 
-// Application State
-let activePresetId = PRESETS[0].id;
+// Application State (defaults to B-2 Spirit flying wing)
+const DEFAULT_PRESET = getPreset('b2_spirit');
+let activePresetId = DEFAULT_PRESET.id;
 let spec = {
-  mode: PRESETS[0].mode,
-  paper: { sheet: 'a4', material: PRESETS[0].mat },
-  origami: { ...PRESETS[0].origami },
+  mode: DEFAULT_PRESET.mode,
+  paper: { sheet: 'a4', material: DEFAULT_PRESET.mat },
+  origami: { ...DEFAULT_PRESET.origami },
   sandbox: { ...DEFAULT_SANDBOX_SPEC },
 };
 const undoStack = [];
@@ -151,11 +152,11 @@ function getSculptHandles() {
   const sb = PARAM_BOUNDS.sandbox;
 
   const sf = clamp(slicePct / 100, 0.12, 0.85);
-  const yS = sf * g.halfSpan;
-  const xLeS = g.xLe0 + sf * (g.xLe2 - g.xLe0);
-  const xTeS = g.xTe0 + sf * (g.xTe2 - g.xTe0);
-  const xMid = 0.5 * (xLeS + xTeS);
-  const zS = yS * Math.tan(g.dihedDeg * DEG);
+  const sec = sampleWingSectionAtSpan(ir, sf);
+  const yS = sec.yM;
+  const xMid = 0.5 * (sec.xLe + sec.xTe);
+  const xTeS = sec.xTe;
+  const zS = sec.zBase;
 
   const handles = [
     {
@@ -201,7 +202,7 @@ function getSculptHandles() {
       id: 'camber',
       label: 'Wing Camber',
       valueText: () => `Camber ${(isO ? spec.origami.camber_pct : spec.sandbox.camber_pct).toFixed(1)}%`,
-      pos: toGL(xMid, yS, zS + g.wingCam * 0.14 + 0.006),
+      pos: toGL(xMid, yS, zS + sec.camber * sec.chordM + 0.006),
       axes: [
         {
           dir: [0, 1, 0],
@@ -216,7 +217,7 @@ function getSculptHandles() {
       id: 'reflex',
       label: 'TE Reflex',
       valueText: () => `Reflex ${(isO ? spec.origami.elevator_deg : spec.sandbox.elevator_deg).toFixed(1)}°`,
-      pos: toGL(xTeS, yS, zS + Math.sin(g.elevDeg * DEG) * 0.024),
+      pos: toGL(xTeS, yS, zS + Math.sin(sec.elevRad) * 0.024),
       axes: [
         {
           dir: [0, 1, 0],
@@ -638,7 +639,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261225-9', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261225-12', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {

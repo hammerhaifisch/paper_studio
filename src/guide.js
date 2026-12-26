@@ -1,17 +1,16 @@
 /**
  * Educational guide ("How Paper Studio Works") rendered inside the native modal dialog.
- * Written as accessible, scientifically accurate learning material for both middle/high
- * school readers (visual intuition first) and college/graduate students (equations,
- * numerical methods, and physical boundaries).
+ * Written in plain, clear prose with detailed vector illustrations for both middle/high
+ * school students and college/graduate physics and simulation readers.
  */
 
-/** Build the complete educational guide markup with theme-adaptive inline SVG diagrams. */
+/** Build the complete educational guide markup with detailed theme-adaptive inline SVG diagrams. */
 export function renderSimulationGuide() {
   return `
     <div class="sticky top-0 z-10 bg-[var(--card)] border-b border-[var(--border)] px-5 py-3.5 flex items-center justify-between gap-3">
       <div class="min-w-0">
         <h1 id="guide-title" class="text-base sm:text-lg font-bold tracking-tight">How Paper Studio Works</h1>
-        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">The physics, math, and origami geometry behind every glide.</p>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Aerodynamics, flight dynamics, structural stress, and origami geometry.</p>
       </div>
       <form method="dialog" class="shrink-0">
         <button type="submit" autofocus class="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">Close</button>
@@ -19,22 +18,22 @@ export function renderSimulationGuide() {
     </div>
 
     <div class="p-5 space-y-6 text-sm leading-relaxed text-[var(--foreground)]">
-      <!-- 1. Overview -->
+      <!-- 1. How the Solver Runs -->
       <section class="space-y-3">
         <div class="flex items-center gap-2">
           <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-mono font-bold shrink-0" style="background:var(--primary);color:var(--primary-foreground)">1</span>
-          <h2 class="text-sm sm:text-base font-semibold">The Big Picture: Fast Enough to Sculpt, Accurate Enough to Study</h2>
+          <h2 class="text-sm sm:text-base font-semibold">How the Solver Runs</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Real airflow around a folded wing is governed by fluid mechanics equations that normally take minutes or hours on a supercomputer. To let you drag a wingtip at 60 frames per second <em>and</em> study real aerodynamics in your browser, Paper Studio uses a <strong>two-stage physics engine</strong>.
-        </p>
-        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          While you actively drag a slider or 3D handle, a fast analytical model gives instant feedback. About <strong>55 milliseconds after you let go</strong>, a background Web Worker solves the full 3D airflow, boundary-layer friction, and six flight-test trajectories off-thread and quietly updates the numbers and error bounds.
+          Full 3D airflow simulations normally take minutes or hours on a workstation. Paper Studio runs entirely in your browser by splitting the math into two stages. While you drag a slider or 3D handle, a lightweight analytical model updates every frame at 60 fps. Roughly 55 milliseconds after you release the control, a background Web Worker runs the full 3D vortex lattice, 2D viscous boundary layer, and six flight-test trajectories, then replaces the preview numbers without freezing the interface.
         </p>
 
-        <figure class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-          <svg viewBox="0 0 680 120" class="w-full h-auto" role="img" aria-label="Two-stage simulation pipeline diagram">
+        <figure class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+          <svg viewBox="0 0 760 156" class="w-full h-auto" role="img" aria-label="Two-stage browser simulation pipeline diagram">
             <defs>
+              <pattern id="g-grid-1" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="var(--grid-line)" stroke-width="0.8"/>
+              </pattern>
               <marker id="g-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                 <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--muted-foreground)"/>
               </marker>
@@ -42,228 +41,346 @@ export function renderSimulationGuide() {
                 <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--primary)"/>
               </marker>
             </defs>
-            <!-- Node 1 -->
-            <rect x="8" y="22" width="136" height="74" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
-            <text x="76" y="48" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">1. Folded 3D Mesh</text>
-            <text x="76" y="66" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Multi-ply panels, mass</text>
-            <text x="76" y="80" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">&amp; crease stiffness</text>
+            <rect x="0" y="0" width="760" height="156" rx="8" fill="url(#g-grid-1)"/>
 
-            <!-- Arrow 1->2 -->
-            <line x1="144" y1="59" x2="178" y2="59" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#g-arr)"/>
+            <!-- Stage 1 -->
+            <rect x="14" y="34" width="146" height="88" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
+            <text x="87" y="54" text-anchor="middle" fill="var(--primary)" font-size="9.5" font-family="monospace" font-weight="700">GEOMETRY</text>
+            <text x="87" y="73" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Folded 3D Mesh</text>
+            <text x="87" y="92" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">Multi-ply panels,</text>
+            <text x="87" y="106" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">mass, CG &amp; stiffness</text>
 
-            <!-- Node 2 -->
-            <rect x="182" y="10" width="148" height="44" rx="9" fill="var(--card)" stroke="var(--border)" stroke-width="1.4" stroke-dasharray="4 3"/>
-            <text x="256" y="29" text-anchor="middle" fill="var(--foreground)" font-size="10.5" font-weight="600">Instant Preview (60 fps)</text>
-            <text x="256" y="44" text-anchor="middle" fill="var(--muted-foreground)" font-size="9">While dragging controls</text>
+            <!-- Split arrows -->
+            <path d="M 160 66 L 182 66 L 182 40 L 204 40" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#g-arr)"/>
+            <path d="M 160 90 L 182 90 L 182 114 L 204 114" fill="none" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#g-arr-p)"/>
 
-            <!-- Node 2b -->
-            <rect x="182" y="64" width="148" height="48" rx="9" fill="var(--card)" stroke="var(--primary)" stroke-width="1.8"/>
-            <text x="256" y="83" text-anchor="middle" fill="var(--primary)" font-size="10.5" font-weight="700">Background Worker</text>
-            <text x="256" y="99" text-anchor="middle" fill="var(--muted-foreground)" font-size="9">3D VLM + 2D Viscous BL</text>
+            <!-- Stage 2a: Preview -->
+            <rect x="208" y="14" width="166" height="52" rx="9" fill="var(--card)" stroke="var(--border)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <text x="291" y="35" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">Instant Preview (60 fps)</text>
+            <text x="291" y="52" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Active while dragging sliders</text>
 
-            <!-- Arrows -> 3 -->
-            <line x1="330" y1="32" x2="366" y2="50" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="3 2" marker-end="url(#g-arr)"/>
-            <line x1="330" y1="88" x2="366" y2="68" stroke="var(--primary)" stroke-width="1.7" marker-end="url(#g-arr-p)"/>
+            <!-- Stage 2b: Worker -->
+            <rect x="208" y="80" width="166" height="64" rx="9" fill="var(--card)" stroke="var(--primary)" stroke-width="1.8"/>
+            <text x="291" y="99" text-anchor="middle" fill="var(--primary)" font-size="9.5" font-family="monospace" font-weight="700">WEB WORKER (~55 ms)</text>
+            <text x="291" y="117" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">3D VLM + 2D Viscous BL</text>
+            <text x="291" y="133" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Trefftz drag &amp; Re friction</text>
 
-            <!-- Node 3 -->
-            <rect x="370" y="22" width="142" height="74" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
-            <text x="441" y="47" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">3. RK4 6-DOF Flight</text>
-            <text x="441" y="65" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">6 wind/gust chambers</text>
-            <text x="441" y="79" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">+ ground effect</text>
+            <!-- Merge arrows -->
+            <path d="M 374 40 L 396 40 L 396 66 L 418 66" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#g-arr)"/>
+            <path d="M 374 114 L 396 114 L 396 90 L 418 90" fill="none" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#g-arr-p)"/>
+
+            <!-- Stage 3 -->
+            <rect x="422" y="34" width="150" height="88" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
+            <text x="497" y="54" text-anchor="middle" fill="var(--primary)" font-size="9.5" font-family="monospace" font-weight="700">FLIGHT SOLVER</text>
+            <text x="497" y="73" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">RK4 6-DOF Suite</text>
+            <text x="497" y="92" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">6 wind &amp; gust chambers</text>
+            <text x="497" y="106" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">+ floor ground effect</text>
 
             <!-- Arrow 3->4 -->
-            <line x1="512" y1="59" x2="544" y2="59" stroke="var(--primary)" stroke-width="1.7" marker-end="url(#g-arr-p)"/>
+            <line x1="572" y1="78" x2="604" y2="78" stroke="var(--primary)" stroke-width="1.8" marker-end="url(#g-arr-p)"/>
 
-            <!-- Node 4 -->
-            <rect x="548" y="22" width="124" height="74" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
-            <text x="610" y="47" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">4. Live Results</text>
-            <text x="610" y="65" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Forces, stress,</text>
-            <text x="610" y="79" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">bounds &amp; origami</text>
+            <!-- Stage 4 -->
+            <rect x="608" y="34" width="138" height="88" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5"/>
+            <text x="677" y="54" text-anchor="middle" fill="var(--success)" font-size="9.5" font-family="monospace" font-weight="700">OUTPUT</text>
+            <text x="677" y="73" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Live Telemetry</text>
+            <text x="677" y="92" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">Forces, wing stress,</text>
+            <text x="677" y="106" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">error bounds &amp; creases</text>
           </svg>
         </figure>
       </section>
 
-      <!-- 2. Lift, Airfoil Flow & 3D VLM -->
+      <!-- 2. Lift and Airflow -->
       <section class="space-y-3 pt-4 border-t border-[var(--border)]">
         <div class="flex items-center gap-2">
           <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-mono font-bold shrink-0" style="background:var(--primary);color:var(--primary-foreground)">2</span>
-          <h2 class="text-sm sm:text-base font-semibold">How Wings Make Lift: Airfoil Slices &amp; 3D Vortices</h2>
+          <h2 class="text-sm sm:text-base font-semibold">Lift and Airflow</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Tilt a sheet of paper slightly upward into oncoming air (its <strong>angle of attack, α</strong>) or give it a gentle arch (<strong>camber</strong>). The wing deflects air downward, and by Newton's third law the air pushes the wing upward. At the same time, air speeding over the curved upper surface drops in pressure while slower air underneath keeps higher pressure—that pressure difference is <strong>lift</strong>.
+          When a wing meets oncoming air at a slight upward tilt (its <strong>angle of attack, α</strong>) or has a gentle arch (<strong>camber</strong>), it turns the airstream downward. By Newton's third law, the air pushes the wing upward. Over the curved top surface, air accelerates and its pressure drops, while air below moves slower and stays at higher pressure. Adding up those pressure differences across every patch of paper gives the wing's lift.
         </p>
 
-        <figure class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-          <svg viewBox="0 0 680 155" class="w-full h-auto" role="img" aria-label="2D airfoil streamlines and 3D horseshoe vortex diagram">
-            <!-- Left: 2D Airfoil Slice -->
-            <text x="165" y="16" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace">2D SLICE: HESS–SMITH PANEL METHOD</text>
-            <!-- Smooth upper streamlines -->
-            <path d="M 18 62 C 85 58, 128 28, 196 36 C 248 42, 278 60, 316 68" fill="none" stroke="var(--flow-accent)" stroke-width="1.6" stroke-opacity="0.85"/>
-            <path d="M 18 76 C 84 74, 124 44, 194 51 C 246 56, 276 74, 316 82" fill="none" stroke="var(--flow-accent)" stroke-width="1.8"/>
-            <!-- Smooth lower streamline -->
-            <path d="M 18 104 C 95 108, 155 118, 222 114 C 266 111, 290 105, 316 106" fill="none" stroke="var(--flow-accent)" stroke-width="1.4" stroke-opacity="0.65"/>
-            <!-- Cambered airfoil polygon pitched nose-up -->
-            <path d="M 96 86 Q 168 58 266 94 Q 170 84 96 86 Z" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="1.8"/>
-            <!-- Pressure labels -->
-            <text x="172" y="46" text-anchor="middle" fill="var(--flow-accent)" font-size="10" font-weight="600">Faster air · Low pressure (−Cp)</text>
-            <text x="174" y="130" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">Slower air · Higher pressure (+Cp)</text>
-            <text x="276" y="96" fill="var(--muted-foreground)" font-size="9" font-family="monospace">Kutta TE</text>
-            <!-- Lift arrow -->
-            <line x1="168" y1="74" x2="168" y2="28" stroke="var(--success)" stroke-width="2.2"/>
-            <polygon points="168,22 163,31 173,31" fill="var(--success)"/>
-            <text x="177" y="34" fill="var(--success)" font-size="10.5" font-weight="700">Lift</text>
+        <figure class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+          <svg viewBox="0 0 760 210" class="w-full h-auto" role="img" aria-label="2D panel method pressure distribution and 3D horseshoe vortex lattice">
+            <defs>
+              <pattern id="g-grid-2" width="18" height="18" patternUnits="userSpaceOnUse">
+                <path d="M 18 0 L 0 0 0 18" fill="none" stroke="var(--grid-line)" stroke-width="0.7"/>
+              </pattern>
+              <marker id="g-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--success)"/>
+              </marker>
+              <marker id="g-arr-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+                <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--flow-accent)"/>
+              </marker>
+            </defs>
+            <rect x="0" y="0" width="760" height="210" rx="8" fill="url(#g-grid-2)"/>
+
+            <!-- Left panel: 2D Hess-Smith Slice -->
+            <text x="190" y="20" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace" font-weight="600">2D AIRFOIL SLICE (HESS-SMITH PANELS)</text>
+            <!-- Incoming flow arrows -->
+            <line x1="16" y1="84" x2="46" y2="84" stroke="var(--flow-accent)" stroke-width="1.4" marker-end="url(#g-arr-c)"/>
+            <line x1="16" y1="112" x2="46" y2="112" stroke="var(--flow-accent)" stroke-width="1.4" marker-end="url(#g-arr-c)"/>
+            <line x1="16" y1="140" x2="46" y2="140" stroke="var(--flow-accent)" stroke-width="1.4" marker-end="url(#g-arr-c)"/>
+            <text x="18" y="72" fill="var(--flow-accent)" font-size="10" font-family="monospace" font-weight="700">V∞</text>
+
+            <!-- Smooth RK4 streamlines -->
+            <path d="M 52 72 C 110 68, 148 34, 218 42 C 278 49, 314 70, 362 82" fill="none" stroke="var(--flow-accent)" stroke-width="1.5" stroke-opacity="0.72"/>
+            <path d="M 52 90 C 110 88, 142 52, 214 60 C 276 67, 314 88, 362 100" fill="none" stroke="var(--flow-accent)" stroke-width="1.8" stroke-opacity="0.92"/>
+            <path d="M 52 114 C 82 114, 102 112, 114 108" fill="none" stroke="var(--flow-accent)" stroke-width="1.3" stroke-dasharray="3 2"/>
+            <path d="M 52 132 C 120 138, 186 154, 258 148 C 304 144, 330 132, 362 134" fill="none" stroke="var(--flow-accent)" stroke-width="1.4" stroke-opacity="0.65"/>
+            <path d="M 52 152 C 122 158, 192 172, 266 166 C 310 162, 334 152, 362 154" fill="none" stroke="var(--flow-accent)" stroke-width="1.2" stroke-opacity="0.45"/>
+
+            <!-- Cambered airfoil polygon with panel nodes -->
+            <path d="M 114 108 Q 190 66 312 122 Q 198 106 114 108 Z" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="2"/>
+            <!-- Cosine-clustered panel node dots -->
+            <circle cx="114" cy="108" r="2.6" fill="var(--warning)"/>
+            <circle cx="136" cy="96" r="2.1" fill="var(--primary)"/>
+            <circle cx="168" cy="87" r="2.1" fill="var(--primary)"/>
+            <circle cx="206" cy="87" r="2.1" fill="var(--primary)"/>
+            <circle cx="246" cy="96" r="2.1" fill="var(--primary)"/>
+            <circle cx="284" cy="109" r="2.1" fill="var(--primary)"/>
+            <circle cx="312" cy="122" r="2.6" fill="var(--success)"/>
+
+            <!-- Surface suction (-Cp) vectors -->
+            <line x1="148" y1="92" x2="140" y2="62" stroke="var(--flow-accent)" stroke-width="1.5" marker-end="url(#g-arr-c)"/>
+            <line x1="186" y1="86" x2="184" y2="54" stroke="var(--flow-accent)" stroke-width="1.5" marker-end="url(#g-arr-c)"/>
+            <line x1="226" y1="91" x2="230" y2="66" stroke="var(--flow-accent)" stroke-width="1.5" marker-end="url(#g-arr-c)"/>
+            <line x1="266" y1="103" x2="271" y2="84" stroke="var(--flow-accent)" stroke-width="1.3" marker-end="url(#g-arr-c)"/>
+
+            <!-- Net section lift arrow -->
+            <line x1="196" y1="96" x2="196" y2="34" stroke="var(--success)" stroke-width="2.4" marker-end="url(#g-arr-g)"/>
+            <text x="205" y="42" fill="var(--success)" font-size="11" font-weight="700">Lift L'</text>
+
+            <!-- Annotations -->
+            <text x="112" y="130" text-anchor="middle" fill="var(--warning)" font-size="9.5" font-family="monospace">Stagnation</text>
+            <text x="316" y="142" text-anchor="middle" fill="var(--success)" font-size="9.5" font-family="monospace">Kutta TE</text>
+            <text x="206" y="192" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">Slower air below (+Cp) pushes up toward low-pressure top (−Cp)</text>
 
             <!-- Divider -->
-            <line x1="342" y1="14" x2="342" y2="144" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 4"/>
+            <line x1="382" y1="14" x2="382" y2="196" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 4"/>
 
-            <!-- Right: 3D Horseshoe Vortex -->
-            <text x="512" y="16" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace">3D WING: HORSESHOE VORTEX LATTICE</text>
-            <!-- Swept wing outline -->
-            <polygon points="482,42 384,106 436,112 496,98 556,112 608,106 510,42" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="1.6"/>
-            <!-- Bound vortex segment along quarter-chord -->
-            <line x1="406" y1="96" x2="496" y2="62" stroke="var(--primary)" stroke-width="2.4"/>
-            <line x1="496" y1="62" x2="586" y2="96" stroke="var(--primary)" stroke-width="2.4"/>
-            <!-- Trailing vortices to Trefftz plane -->
-            <path d="M 406 96 L 406 140" stroke="var(--primary)" stroke-width="1.8" stroke-dasharray="5 3"/>
-            <path d="M 586 96 L 586 140" stroke="var(--primary)" stroke-width="1.8" stroke-dasharray="5 3"/>
-            <path d="M 454 78 L 454 140" stroke="var(--primary)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="4 3"/>
-            <path d="M 538 78 L 538 140" stroke="var(--primary)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="4 3"/>
-            <!-- Swirl icons at tips -->
-            <path d="M 397 132 A 9 9 0 1 1 413 137" fill="none" stroke="var(--warning)" stroke-width="1.6"/>
-            <path d="M 595 132 A 9 9 0 1 0 579 137" fill="none" stroke="var(--warning)" stroke-width="1.6"/>
-            <text x="496" y="138" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Trailing vortices → Induced drag</text>
+            <!-- Right panel: 3D Horseshoe Vortex Lattice -->
+            <text x="572" y="20" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace" font-weight="600">3D WING (HORSESHOE VORTEX LATTICE)</text>
+
+            <!-- B-2 style swept flying wing with sawtooth TE -->
+            <polygon points="572,38 422,124 460,140 504,114 538,134 572,116 606,134 640,114 684,140 722,124" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="1.8"/>
+
+            <!-- Lattice panel grid lines -->
+            <line x1="572" y1="38" x2="572" y2="116" stroke="var(--border)" stroke-width="1"/>
+            <line x1="538" y1="58" x2="538" y2="134" stroke="var(--border)" stroke-width="1"/>
+            <line x1="504" y1="77" x2="504" y2="114" stroke="var(--border)" stroke-width="1"/>
+            <line x1="462" y1="101" x2="460" y2="140" stroke="var(--border)" stroke-width="1"/>
+            <line x1="606" y1="58" x2="606" y2="134" stroke="var(--border)" stroke-width="1"/>
+            <line x1="640" y1="77" x2="640" y2="114" stroke="var(--border)" stroke-width="1"/>
+            <line x1="682" y1="101" x2="684" y2="140" stroke="var(--border)" stroke-width="1"/>
+
+            <!-- Bound vortices along local 1/4-chord -->
+            <polyline points="442,122 572,56 702,122" fill="none" stroke="var(--primary)" stroke-width="2.6" stroke-linejoin="round"/>
+            <!-- Collocation points at 3/4-chord -->
+            <circle cx="484" cy="116" r="2.4" fill="var(--warning)"/>
+            <circle cx="522" cy="108" r="2.4" fill="var(--warning)"/>
+            <circle cx="555" cy="96" r="2.4" fill="var(--warning)"/>
+            <circle cx="589" cy="96" r="2.4" fill="var(--warning)"/>
+            <circle cx="622" cy="108" r="2.4" fill="var(--warning)"/>
+            <circle cx="660" cy="116" r="2.4" fill="var(--warning)"/>
+
+            <!-- Trailing vortex filaments to Trefftz plane -->
+            <line x1="442" y1="122" x2="442" y2="180" stroke="var(--primary)" stroke-width="2" stroke-dasharray="5 3"/>
+            <line x1="504" y1="90" x2="504" y2="178" stroke="var(--primary)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="4 3"/>
+            <line x1="538" y1="73" x2="538" y2="178" stroke="var(--primary)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="4 3"/>
+            <line x1="606" y1="73" x2="606" y2="178" stroke="var(--primary)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="4 3"/>
+            <line x1="640" y1="90" x2="640" y2="178" stroke="var(--primary)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="4 3"/>
+            <line x1="702" y1="122" x2="702" y2="180" stroke="var(--primary)" stroke-width="2" stroke-dasharray="5 3"/>
+
+            <!-- Tip vortex roll-up spirals -->
+            <path d="M 431 168 A 11 11 0 1 1 450 175" fill="none" stroke="var(--warning)" stroke-width="1.8"/>
+            <path d="M 713 168 A 11 11 0 1 0 694 175" fill="none" stroke="var(--warning)" stroke-width="1.8"/>
+
+            <!-- Trefftz plane line -->
+            <line x1="416" y1="180" x2="728" y2="180" stroke="var(--muted-foreground)" stroke-width="1" stroke-dasharray="3 3"/>
+            <text x="572" y="196" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">Bound 1/4c vortices (blue), 3/4c control pts (amber), Trefftz wake drag</text>
           </svg>
         </figure>
 
         <details class="rounded-lg bg-[var(--background)] border border-[var(--border)] px-3.5 py-2.5">
           <summary class="flex items-center justify-between text-xs font-semibold text-[var(--primary)]">
-            <span>Go deeper: Panel method &amp; 3D Vortex Lattice equations</span>
+            <span>Equations and numerical details</span>
             <span class="font-mono">▾</span>
           </summary>
           <div class="mt-2.5 space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
             <p>
-              <strong>Side Airfoil Slice (2D Hess–Smith Panel Method):</strong> The airfoil perimeter is divided into cosine-clustered straight panels carrying constant source strength <em>q<sub>j</sub></em> and global vortex density <em>γ</em>. Solving a linear system enforces exact impermeability (<strong>V · n = 0</strong>) at every panel midpoint and the <strong>Kutta condition</strong> (<em>V<sub>t,upper</sub> + V<sub>t,lower</sub> = 0</em>) so flow leaves the trailing edge smoothly. Streamlines are traced through the exact velocity field via curvature-adaptive 4th-order Runge–Kutta (RK4), and surface pressure follows Bernoulli's law:
+              <strong>2D Side Airfoil Slice (Hess-Smith Panel Method):</strong> The airfoil contour is split into cosine-clustered panels with constant source strength <em>q<sub>j</sub></em> and global vortex density <em>γ</em>. Solving the linear system enforces zero normal flow (<strong>V · n = 0</strong>) at every panel midpoint plus the <strong>Kutta condition</strong> (<em>V<sub>t,upper</sub> + V<sub>t,lower</sub> = 0</em>) at the trailing edge. Streamlines are integrated with curvature-adaptive 4th-order Runge-Kutta (RK4), and local pressure comes from Bernoulli's equation:
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">C<sub>p</sub> = 1 − (V / V<sub>∞</sub>)²</code>.
             </p>
             <p>
-              <strong>3D Aircraft (Biot–Savart VLM):</strong> Every wing, tail, canard, keel, and winglet quad is subdivided into 48–96 horseshoe vortex panels (bound leg at local 1/4-chord, collocation point at 3/4-chord). One LU factorization solves six canonical flow states (<em>α, β, p, q, r</em>) via Biot–Savart normal wash. Aerodynamic forces come from Kutta–Joukowski
+              <strong>3D Aircraft (Biot-Savart VLM):</strong> Every wing, tail, canard, keel, and winglet panel is divided into 48 to 96 horseshoe vortices (bound filament at 1/4-chord, normal-wash collocation at 3/4-chord). One LU factorization solves six canonical flow states (<em>α, β, p, q, r</em>). Forces follow Kutta-Joukowski
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">dF = ρ Γ (V × l)</code>,
-              far-field induced drag is integrated directly in the <strong>Trefftz plane</strong> to obtain Oswald span efficiency <em>e</em> in
+              far-field induced drag is integrated in the <strong>Trefftz plane</strong> to compute Oswald efficiency <em>e</em> in
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">C<sub>Di</sub> = C<sub>L</sub>² / (π AR e)</code>,
-              and slender swept deltas add <strong>Polhamus leading-edge vortex lift</strong>.
+              and sharp swept deltas add <strong>Polhamus leading-edge vortex lift</strong>.
             </p>
           </div>
         </details>
       </section>
 
-      <!-- 3. Viscosity & Low-Re Paper Airplanes -->
+      <!-- 3. Air Friction and Low-Speed Flow -->
       <section class="space-y-3 pt-4 border-t border-[var(--border)]">
         <div class="flex items-center gap-2">
           <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-mono font-bold shrink-0" style="background:var(--primary);color:var(--primary-foreground)">3</span>
-          <h2 class="text-sm sm:text-base font-semibold">Sticky Air: Why Paper Planes Behave Differently Than Jets</h2>
+          <h2 class="text-sm sm:text-base font-semibold">Air Friction and Low-Speed Flow</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Air has friction (viscosity). Because a paper airplane is small and flies slowly (~5–8 m/s), viscous friction is much more noticeable relative to its momentum than on an airliner. Physicists measure this ratio with the <strong>Reynolds number (Re)</strong>: an airliner flies near <em>Re ≈ 10,000,000</em>, whereas a paper plane glides around <em>Re ≈ 20,000–100,000</em>.
+          Air has viscosity, so molecules right against the paper stick to the surface and slow down the air immediately above them. This thin slowed layer is the <strong>boundary layer</strong>. Because a paper plane is small and glides slowly (roughly 5 to 8 m/s), viscous friction matters much more than it does on a commercial jet. Engineers capture that scale with the <strong>Reynolds number (Re)</strong>: an airliner flies near <em>Re ≈ 10,000,000</em>, while a paper glider operates between <em>Re ≈ 20,000</em> and <em>100,000</em>.
         </p>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          At low Reynolds numbers, the thin <strong>boundary layer</strong> of air clinging to the paper starts smooth (<em>laminar</em>), can lift off into a tiny recirculating <strong>laminar separation bubble</strong> over the wing, and reattach as chaotic <em>turbulent</em> flow—or burst completely into <strong>stall</strong> at steep angles.
+          At paper-plane Reynolds numbers, smooth <em>laminar</em> air often lifts off the upper wing surface into a tiny recirculating pocket called a <strong>laminar separation bubble</strong> before reattaching as chaotic <em>turbulent</em> flow. Pitch the nose too steep and that bubble bursts open, causing the wing to stall and drag to spike.
         </p>
 
-        <figure class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-          <svg viewBox="0 0 680 105" class="w-full h-auto" role="img" aria-label="Boundary layer growth, separation bubble, and turbulent wake">
-            <!-- Flat wing top surface -->
-            <line x1="40" y1="78" x2="635" y2="78" stroke="var(--paper-stroke)" stroke-width="2.5"/>
-            <!-- Laminar BL -->
-            <path d="M 40 78 Q 120 62 210 56" fill="none" stroke="var(--flow-accent)" stroke-width="2"/>
-            <!-- Separation bubble -->
-            <path d="M 210 56 Q 275 34 340 50" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="4 3"/>
-            <ellipse cx="275" cy="64" rx="44" ry="10" fill="none" stroke="var(--warning)" stroke-width="1.3" stroke-opacity="0.7"/>
-            <!-- Turbulent BL -->
-            <path d="M 340 50 Q 490 36 635 24" fill="none" stroke="var(--error)" stroke-width="2"/>
-            <!-- Labels -->
-            <text x="122" y="48" text-anchor="middle" fill="var(--flow-accent)" font-size="10.5" font-weight="600">Laminar BL</text>
-            <text x="275" y="26" text-anchor="middle" fill="var(--warning)" font-size="10.5" font-weight="600">Separation Bubble (LSB)</text>
-            <text x="500" y="22" text-anchor="middle" fill="var(--error)" font-size="10.5" font-weight="600">Turbulent BL → Wake Drag</text>
-            <text x="40" y="95" fill="var(--muted-foreground)" font-size="9.5" font-family="monospace">Nose (s = 0)</text>
-            <text x="635" y="95" text-anchor="end" fill="var(--muted-foreground)" font-size="9.5" font-family="monospace">Trailing Edge (s = c)</text>
+        <figure class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+          <svg viewBox="0 0 760 154" class="w-full h-auto" role="img" aria-label="Boundary layer velocity profiles, laminar separation bubble, and turbulent wake">
+            <defs>
+              <pattern id="g-grid-3" width="18" height="18" patternUnits="userSpaceOnUse">
+                <path d="M 18 0 L 0 0 0 18" fill="none" stroke="var(--grid-line)" stroke-width="0.7"/>
+              </pattern>
+            </defs>
+            <rect x="0" y="0" width="760" height="154" rx="8" fill="url(#g-grid-3)"/>
+
+            <!-- Wing top wall -->
+            <rect x="34" y="114" width="692" height="8" rx="2" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="1.5"/>
+
+            <!-- Boundary layer outer edge -->
+            <path d="M 34 114 Q 130 92 240 84" fill="none" stroke="var(--flow-accent)" stroke-width="2.2"/>
+            <path d="M 240 84 Q 320 52 402 74" fill="none" stroke="var(--warning)" stroke-width="2.2" stroke-dasharray="5 3"/>
+            <path d="M 402 74 Q 560 52 726 30" fill="none" stroke="var(--error)" stroke-width="2.2"/>
+
+            <!-- Laminar velocity profile u(y) at x = 140 -->
+            <line x1="140" y1="114" x2="140" y2="88" stroke="var(--muted-foreground)" stroke-width="1"/>
+            <path d="M 140 114 Q 160 102 174 88" fill="none" stroke="var(--flow-accent)" stroke-width="1.8"/>
+            <line x1="140" y1="104" x2="156" y2="104" stroke="var(--flow-accent)" stroke-width="1.2"/>
+            <line x1="140" y1="95" x2="168" y2="95" stroke="var(--flow-accent)" stroke-width="1.2"/>
+            <line x1="140" y1="88" x2="174" y2="88" stroke="var(--flow-accent)" stroke-width="1.2"/>
+
+            <!-- Recirculation inside separation bubble -->
+            <ellipse cx="320" cy="96" rx="64" ry="13" fill="var(--warning)" fill-opacity="0.10" stroke="var(--warning)" stroke-width="1.3" stroke-dasharray="3 2"/>
+            <path d="M 288 92 Q 320 84 352 92" fill="none" stroke="var(--warning)" stroke-width="1.3"/>
+            <path d="M 352 100 Q 320 107 288 100" fill="none" stroke="var(--warning)" stroke-width="1.3"/>
+            <polygon points="355,93 347,89 349,96" fill="var(--warning)"/>
+            <polygon points="285,99 293,96 291,103" fill="var(--warning)"/>
+
+            <!-- Fuller turbulent velocity profile u(y) at x = 560 -->
+            <line x1="560" y1="114" x2="560" y2="50" stroke="var(--muted-foreground)" stroke-width="1"/>
+            <path d="M 560 114 Q 588 110 598 84 Q 604 66 608 50" fill="none" stroke="var(--error)" stroke-width="1.8"/>
+            <line x1="560" y1="102" x2="588" y2="102" stroke="var(--error)" stroke-width="1.2"/>
+            <line x1="560" y1="84" x2="598" y2="84" stroke="var(--error)" stroke-width="1.2"/>
+            <line x1="560" y1="66" x2="604" y2="66" stroke="var(--error)" stroke-width="1.2"/>
+            <line x1="560" y1="50" x2="608" y2="50" stroke="var(--error)" stroke-width="1.2"/>
+
+            <!-- Region labels -->
+            <text x="140" y="64" text-anchor="middle" fill="var(--flow-accent)" font-size="11" font-weight="600">Laminar BL</text>
+            <text x="140" y="77" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Smooth u(y) profile</text>
+
+            <text x="320" y="34" text-anchor="middle" fill="var(--warning)" font-size="11" font-weight="600">Separation Bubble (LSB)</text>
+            <text x="320" y="47" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Reverses near wall, transitions</text>
+
+            <text x="580" y="24" text-anchor="middle" fill="var(--error)" font-size="11" font-weight="600">Turbulent BL &amp; Wake Drag</text>
+            <text x="580" y="37" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Fuller profile, higher wall shear</text>
+
+            <text x="36" y="139" fill="var(--muted-foreground)" font-size="10" font-family="monospace">Leading Edge (s = 0)</text>
+            <text x="320" y="139" text-anchor="middle" fill="var(--muted-foreground)" font-size="10" font-family="monospace">Re ≈ 20k to 100k</text>
+            <text x="724" y="139" text-anchor="end" fill="var(--muted-foreground)" font-size="10" font-family="monospace">Trailing Edge (s = c)</text>
           </svg>
         </figure>
 
         <details class="rounded-lg bg-[var(--background)] border border-[var(--border)] px-3.5 py-2.5">
           <summary class="flex items-center justify-between text-xs font-semibold text-[var(--primary)]">
-            <span>Go deeper: Integral boundary-layer coupling</span>
+            <span>Boundary-layer equations</span>
             <span class="font-mono">▾</span>
           </summary>
           <div class="mt-2.5 space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
             <p>
-              Starting from the Hess–Smith leading-edge stagnation point, the background solver marches both upper and lower surfaces with <strong>Thwaites' laminar integral method</strong>
-              (<code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">θ² = (0.45 ν / U<sub>e</sub>⁶) ∫ U<sub>e</sub>⁵ ds</code>).
-              It tests <strong>Michel's transition criterion</strong> and laminar separation (<em>λ ≤ −0.09</em>), applies <strong>Horton's shear-layer length</strong> and <strong>Gaster's bubble-burst criterion</strong> for low-Re bubbles, marches <strong>Head's entrainment + Ludwieg–Tillmann</strong> turbulent skin friction to the trailing edge, and closes wake profile drag with the <strong>Squire–Young formula</strong> plus folded-paper step thickness drag.
+              Starting from the Hess-Smith stagnation point, the background solver marches upper and lower surfaces with <strong>Thwaites' laminar integral method</strong>:
+              <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">θ² = (0.45 ν / U<sub>e</sub>⁶) ∫ U<sub>e</sub>⁵ ds</code>.
+              It checks <strong>Michel's transition criterion</strong> and laminar separation (<em>λ ≤ −0.09</em>), applies <strong>Horton's shear-layer transition length</strong> and <strong>Gaster's bubble-burst criterion</strong> for low-Re separation bubbles, marches <strong>Head's entrainment and Ludwieg-Tillmann</strong> turbulent skin friction to the trailing edge, and closes profile drag using the <strong>Squire-Young formula</strong> plus folded-paper nose step drag.
             </p>
           </div>
         </details>
       </section>
 
-      <!-- 4. Stability, 6-DOF Flight & Structures -->
+      <!-- 4. Balance, Stability, and Wing Stress -->
       <section class="space-y-3 pt-4 border-t border-[var(--border)]">
         <div class="flex items-center gap-2">
           <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-mono font-bold shrink-0" style="background:var(--primary);color:var(--primary-foreground)">4</span>
-          <h2 class="text-sm sm:text-base font-semibold">Why Some Planes Glide Smoothly &amp; Others Flip (Stability &amp; Stress)</h2>
+          <h2 class="text-sm sm:text-base font-semibold">Balance, Stability, and Wing Stress</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Every airplane is a balancing act between two invisible points: the <strong>Center of Gravity (CG)</strong>, where weight pulls down, and the <strong>Neutral Point (NP)</strong>, where extra lift pushes up when the nose bumps upward. If the CG is <em>ahead</em> of the NP (positive <strong>Static Margin</strong>), the plane acts like a dart or weathervane and automatically straightens itself out.
+          Stable flight depends on two balance points along the fuselage: the <strong>Center of Gravity (CG)</strong> where gravity pulls down, and the <strong>Neutral Point (NP)</strong> where extra lift acts when the nose pitches up. When the CG sits ahead of the NP (positive <strong>Static Margin</strong>), an upward bump creates extra lift behind the CG that pushes the nose right back to level, just like feathers on an arrow.
         </p>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          If the CG sits <em>behind</em> the NP—just like the real F-117 Nighthawk and forward-swept X-29—any tiny gust pitches it even further until it tumbles. Real stealth jets use fast onboard computers (<strong>Fly-By-Wire</strong>) to keep them level; unaugmented paper versions faithfully show that instability. Likewise, flimsy 60 gsm paper bends or buckles under high airspeed, while stiff balsa wood snaps if root bending stress exceeds its fracture limit.
+          Place the CG behind the NP, as on the real F-117 Nighthawk or forward-swept X-29, and any small disturbance pitches the nose even further until the plane flips. Real stealth aircraft rely on flight computers (<strong>Fly-By-Wire</strong>) to correct those motions dozens of times per second. Without a computer, a folded paper version tumbles or yaw-diverges, while still remaining foldable from a single sheet. Paper thickness also governs structural limits: light 60 gsm paper bends or buckles at high tunnel speeds, while stiff balsa wood cracks suddenly once root bending stress exceeds its fracture strength.
         </p>
 
-        <figure class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-          <svg viewBox="0 0 680 118" class="w-full h-auto" role="img" aria-label="Pitch stability comparison: CG ahead of NP vs CG behind NP">
-            <!-- Left: Stable -->
-            <text x="165" y="16" text-anchor="middle" fill="var(--success)" font-size="10.5" font-weight="700">STABLE: CG AHEAD OF NP (+SM)</text>
-            <line x1="46" y1="66" x2="284" y2="66" stroke="var(--paper-stroke)" stroke-width="3" stroke-linecap="round"/>
-            <polygon points="42,66 56,60 56,72" fill="var(--paper-stroke)"/>
-            <!-- CG -->
-            <circle cx="132" cy="66" r="7" fill="var(--primary)"/>
-            <text x="132" y="92" text-anchor="middle" fill="var(--primary)" font-size="10" font-weight="700">CG (Balance)</text>
-            <!-- NP + restoring lift -->
-            <circle cx="204" cy="66" r="6" fill="var(--success)"/>
-            <line x1="204" y1="60" x2="204" y2="30" stroke="var(--success)" stroke-width="2.2"/>
-            <polygon points="204,24 199,33 209,33" fill="var(--success)"/>
-            <text x="204" y="92" text-anchor="middle" fill="var(--success)" font-size="10" font-weight="700">NP (Lift)</text>
-            <text x="165" y="110" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Nose bump → lift behind CG pushes nose back down</text>
+        <figure class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+          <svg viewBox="0 0 760 166" class="w-full h-auto" role="img" aria-label="Pitch stability comparison showing CG ahead of NP versus CG behind NP">
+            <defs>
+              <pattern id="g-grid-4" width="18" height="18" patternUnits="userSpaceOnUse">
+                <path d="M 18 0 L 0 0 0 18" fill="none" stroke="var(--grid-line)" stroke-width="0.7"/>
+              </pattern>
+              <marker id="g-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--error)"/>
+              </marker>
+            </defs>
+            <rect x="0" y="0" width="760" height="166" rx="8" fill="url(#g-grid-4)"/>
 
-            <line x1="340" y1="12" x2="340" y2="110" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 4"/>
+            <!-- Left: Stable Glider -->
+            <text x="188" y="20" text-anchor="middle" fill="var(--success)" font-size="11" font-family="monospace" font-weight="700">STABLE: CG AHEAD OF NP (+SM)</text>
+            <!-- Side-view dart silhouette -->
+            <polygon points="44,86 322,74 322,86 210,104 44,86" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="1.6"/>
+            <line x1="44" y1="86" x2="322" y2="86" stroke="var(--paper-stroke)" stroke-width="1.4"/>
+            <!-- CG + Weight down -->
+            <circle cx="144" cy="86" r="6.5" fill="var(--primary)"/>
+            <line x1="144" y1="93" x2="144" y2="128" stroke="var(--primary)" stroke-width="2" marker-end="url(#g-arr-p)"/>
+            <text x="144" y="143" text-anchor="middle" fill="var(--primary)" font-size="10" font-weight="700">CG (Weight)</text>
+            <!-- NP + Restoring Lift up -->
+            <circle cx="228" cy="86" r="6" fill="var(--success)"/>
+            <line x1="228" y1="79" x2="228" y2="40" stroke="var(--success)" stroke-width="2.2" marker-end="url(#g-arr-g)"/>
+            <text x="236" y="47" fill="var(--success)" font-size="10" font-weight="700">ΔLift at NP</text>
+            <!-- Restoring nose-down arc -->
+            <path d="M 90 66 A 48 48 0 0 0 80 96" fill="none" stroke="var(--success)" stroke-width="1.8" marker-end="url(#g-arr-g)"/>
+            <text x="188" y="158" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Lift behind CG creates a restoring nose-down torque</text>
 
-            <!-- Right: Unstable -->
-            <text x="512" y="16" text-anchor="middle" fill="var(--error)" font-size="10.5" font-weight="700">FBW UNSTABLE: CG BEHIND NP (−SM)</text>
-            <line x1="396" y1="66" x2="634" y2="66" stroke="var(--paper-stroke)" stroke-width="3" stroke-linecap="round"/>
-            <polygon points="392,66 406,60 406,72" fill="var(--paper-stroke)"/>
-            <!-- NP ahead -->
-            <circle cx="476" cy="66" r="6" fill="var(--error)"/>
-            <line x1="476" y1="60" x2="476" y2="30" stroke="var(--error)" stroke-width="2.2"/>
-            <polygon points="476,24 471,33 481,33" fill="var(--error)"/>
-            <text x="476" y="92" text-anchor="middle" fill="var(--error)" font-size="10" font-weight="700">NP (Lift)</text>
-            <!-- CG aft -->
-            <circle cx="548" cy="66" r="7" fill="var(--primary)"/>
-            <text x="548" y="92" text-anchor="middle" fill="var(--primary)" font-size="10" font-weight="700">CG (Balance)</text>
-            <text x="512" y="110" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Nose bump → lift ahead of CG flips nose further up</text>
+            <line x1="380" y1="14" x2="380" y2="154" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 4"/>
+
+            <!-- Right: Unstable FBW -->
+            <text x="572" y="20" text-anchor="middle" fill="var(--error)" font-size="11" font-family="monospace" font-weight="700">UNSTABLE (FBW): CG BEHIND NP (−SM)</text>
+            <!-- Side-view stealth silhouette -->
+            <polygon points="428,86 706,74 706,86 594,104 428,86" fill="var(--paper-front)" stroke="var(--paper-stroke)" stroke-width="1.6"/>
+            <line x1="428" y1="86" x2="706" y2="86" stroke="var(--paper-stroke)" stroke-width="1.4"/>
+            <!-- NP ahead + Lift up -->
+            <circle cx="520" cy="86" r="6" fill="var(--error)"/>
+            <line x1="520" y1="79" x2="520" y2="40" stroke="var(--error)" stroke-width="2.2" marker-end="url(#g-arr-r)"/>
+            <text x="528" y="47" fill="var(--error)" font-size="10" font-weight="700">ΔLift at NP</text>
+            <!-- CG aft + Weight down -->
+            <circle cx="604" cy="86" r="6.5" fill="var(--primary)"/>
+            <line x1="604" y1="93" x2="604" y2="128" stroke="var(--primary)" stroke-width="2" marker-end="url(#g-arr-p)"/>
+            <text x="604" y="143" text-anchor="middle" fill="var(--primary)" font-size="10" font-weight="700">CG (Weight)</text>
+            <!-- Divergent nose-up arc -->
+            <path d="M 464 96 A 48 48 0 0 1 474 64" fill="none" stroke="var(--error)" stroke-width="1.8" marker-end="url(#g-arr-r)"/>
+            <text x="572" y="158" text-anchor="middle" fill="var(--muted-foreground)" font-size="9.5">Lift ahead of CG amplifies pitch-up without FBW</text>
           </svg>
         </figure>
 
         <details class="rounded-lg bg-[var(--background)] border border-[var(--border)] px-3.5 py-2.5">
           <summary class="flex items-center justify-between text-xs font-semibold text-[var(--primary)]">
-            <span>Go deeper: 6-DOF dynamics, ground effect &amp; wing stress</span>
+            <span>6-DOF dynamics, ground effect, and stress equations</span>
             <span class="font-mono">▾</span>
           </summary>
           <div class="mt-2.5 space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
             <p>
-              <strong>Flight Integration:</strong> Each of the 6 test chambers (including 16× Monte Carlo manufacturing perturbations in <em>Build Tolerance</em>) integrates the full 6-degree-of-freedom Newton–Euler rigid-body equations using <strong>4th-order Runge–Kutta (RK4)</strong> at 10 ms time steps, with unit-quaternion attitude kinematics (zero gimbal lock). Within 0.75 wingspans of the floor, <strong>Wieselsberger ground effect</strong> reduces induced drag by
+              <strong>Flight Integration:</strong> Each chamber in Test Flight (including 16 Monte Carlo build variations in <em>Build Tolerance</em>) integrates the 6-degree-of-freedom Newton-Euler rigid-body equations using <strong>4th-order Runge-Kutta (RK4)</strong> at 10 ms time steps, with unit quaternions to avoid gimbal lock. Below 0.75 wingspans altitude, <strong>Wieselsberger ground effect</strong> scales induced drag by
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">(16 h/b)² / (1 + (16 h/b)²)</code>,
-              capturing the smooth floor flare of real indoor gliders.
+              reproducing the floor cushion flare of indoor paper planes.
             </p>
             <p>
-              <strong>Structural Mechanics:</strong> Wing-root bending moment uses the actual VLM spanwise lift centroid arm and multi-ply paper bending stiffness (<em>I ∝ t<sub>eff</sub>³</em>, boosted by dihedral V-fold geometry). Red isolines rendered on the 3D wings trace structural stress contours as load approaches yield (buckling) or brittle fracture.
+              <strong>Wing Stress:</strong> Root bending stress combines the 3D VLM spanwise lift arm with multi-ply section inertia (<em>I ∝ t<sub>eff</sub>³</em>, stiffened by dihedral V-folds). Red contour isolines appear on the 3D wing as bending stress approaches the sheet's yield or fracture limit.
             </p>
           </div>
         </details>
@@ -273,35 +390,35 @@ export function renderSimulationGuide() {
       <section class="space-y-3 pt-4 border-t border-[var(--border)]">
         <div class="flex items-center gap-2">
           <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-mono font-bold shrink-0" style="background:var(--primary);color:var(--primary-foreground)">5</span>
-          <h2 class="text-sm sm:text-base font-semibold">From 3D Aircraft Back to One Uncut Sheet of Paper</h2>
+          <h2 class="text-sm sm:text-base font-semibold">Origami Foldability</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Not every 3D shape you sculpt can actually be folded from one flat sheet without scissors or glue. The <strong>Origami Blueprint</strong> checks six geometric and physical laws—including whether your keel, wings, and winglets fit inside the half-sheet width budget, whether the sheet material can crease without snapping, and whether thick multi-layer locks exceed paper foldability. When a design breaks a rule, <strong>Auto-Fix for Origami</strong> computes the minimal deterministic adjustments needed to restore a true single-sheet fold.
+          Sculpting a 3D shape does not automatically mean it can be folded from one uncut rectangle of paper. The <strong>Origami</strong> tab checks six geometric and material constraints: half-sheet width budget (keel + wing span + winglet), sheet ductility, stacked nose layer thickness, maximum foldable camber, minimum crease flap width, and trailing-edge feasibility. Whenever a design violates a constraint, <strong>Auto-Fix for Origami</strong> computes the minimal deterministic adjustments needed to produce a valid single-sheet fold whose final planform matches the 3D simulation.
         </p>
       </section>
 
-      <!-- 6. Honest Limits & Further Reading -->
+      <!-- 6. Limitations & Further Reading -->
       <section class="space-y-3 pt-4 border-t border-[var(--border)]">
         <div class="flex items-center gap-2">
           <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-mono font-bold shrink-0" style="background:var(--primary);color:var(--primary-foreground)">6</span>
-          <h2 class="text-sm sm:text-base font-semibold">Honest Limitations &amp; Further Reading</h2>
+          <h2 class="text-sm sm:text-base font-semibold">Limitations</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Every physical model makes deliberate simplifications. The badge in the top-right corner (<span class="font-mono text-[var(--foreground)]">±…% est.</span>) updates live to tell you how confident the solver is for the exact plane and view currently on your screen:
+          Every physical model trades some detail for speed. The error badge in the top-right corner (<span class="font-mono text-[var(--foreground)]">±…% est.</span>) updates for the exact aircraft, angle of attack, and active view on screen:
         </p>
         <ul class="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-[var(--muted-foreground)]">
-          <li><strong>Attached steady glide (≈ ±6–8%):</strong> 3D VLM + 2D integral boundary layer + RK4 6-DOF match low-Re thin-wing wind-tunnel measurements closely.</li>
-          <li><strong>Deep stall &amp; violent gusts (≈ ±20–38%):</strong> Above ~20° angle of attack, airflow separates into unsteady 3D eddies and vortex burst that steady panel methods approximate with empirical post-stall curves.</li>
-          <li><strong>Large wing flexing &amp; real-world throws:</strong> Very flimsy paper bends enough to couple back into airflow (two-way fluid–structure interaction), and real hand throws add roughly ±8–12% natural variation from launch angle, speed, and tiny crease asymmetries.</li>
+          <li><strong>Steady attached flight (about ±6% to ±8%):</strong> 3D VLM, 2D integral boundary layers, and RK4 6-DOF agree closely with low-Re thin-wing wind-tunnel measurements.</li>
+          <li><strong>Deep stall and strong gusts (about ±20% to ±38%):</strong> Above roughly 20° angle of attack, separated 3D vortices and unsteady shedding exceed steady panel theory and fall back on empirical post-stall curves.</li>
+          <li><strong>Large wing deflection and hand-launch scatter:</strong> Very thin paper can twist enough to feed back into the airflow (two-way fluid-structure coupling), and real hand throws add roughly ±8% to ±12% variation from release speed, launch pitch, and minor crease asymmetry.</li>
         </ul>
 
         <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-1.5">
           <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Further Reading</div>
           <ul class="space-y-1 text-xs text-[var(--muted-foreground)]">
-            <li><strong class="text-[var(--foreground)]">J. D. Anderson</strong>, <em>Introduction to Flight</em> — clear, intuitive aerodynamics from first principles.</li>
-            <li><strong class="text-[var(--foreground)]">M. Drela</strong>, <em>Flight Vehicle Aerodynamics</em> (MIT Press) — boundary layers, vortex lattices, and aircraft stability.</li>
-            <li><strong class="text-[var(--foreground)]">J. Katz &amp; A. Plotkin</strong>, <em>Low-Speed Aerodynamics</em> — the classic reference on 2D panel methods and 3D VLM.</li>
-            <li><strong class="text-[var(--foreground)]">R. J. Lang</strong>, <em>Origami Design Secrets</em> — the mathematics of flat-foldable crease patterns.</li>
+            <li><strong class="text-[var(--foreground)]">J. D. Anderson</strong>, <em>Introduction to Flight</em>: accessible introduction to lift, drag, and flight stability.</li>
+            <li><strong class="text-[var(--foreground)]">M. Drela</strong>, <em>Flight Vehicle Aerodynamics</em> (MIT Press): boundary layers, vortex lattices, and aircraft dynamics.</li>
+            <li><strong class="text-[var(--foreground)]">J. Katz &amp; A. Plotkin</strong>, <em>Low-Speed Aerodynamics</em>: standard reference for 2D panel methods and 3D VLM.</li>
+            <li><strong class="text-[var(--foreground)]">R. J. Lang</strong>, <em>Origami Design Secrets</em>: mathematical theory of flat-foldable crease patterns.</li>
           </ul>
         </div>
       </section>

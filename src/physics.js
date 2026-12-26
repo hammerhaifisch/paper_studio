@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-9';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-9';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-9';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-12';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-12';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-12';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -1010,7 +1010,7 @@ function computeRegimeBounds({
 
   return {
     view: 'matrix',
-    scopeTitle: 'Test Matrix (6-Chamber Flight Bench)',
+    scopeTitle: 'Test Flight (6-Chamber Bench)',
     solverLabel,
     fidelity: d.fidelity,
     tier,
@@ -1229,4 +1229,81 @@ export function applyCoachFix(spec, fixId) {
     default:
       throw new Error(`Unknown Flight Coach fix action: "${fixId}"`);
   }
+}
+
+/**
+ * Sample the exact compiled starboard wing geometry at normalized span fraction `spanFrac` in [0, 1].
+ * Follows multi-segment planforms accurately (e.g. B-2 double-W sawtooth, F-117 W-chevron,
+ * Concorde ogival delta, Space Shuttle double-delta) instead of linearly interpolating root-to-tip.
+ */
+export function sampleWingSectionAtSpan(ir, spanFrac) {
+  const g = ir.geom;
+  const hs = Math.max(1e-4, g.halfSpan);
+  const sf = clamp(spanFrac, 0, 1);
+  const yTarget = sf * hs;
+
+  const wingQuads = ir.quads.filter((q) => q.role === 'wing' && q.side > 0);
+  if (wingQuads.length === 0) {
+    const xLe = g.xLe0 + sf * (g.xLe2 - g.xLe0);
+    const xTe = g.xTe0 + sf * (g.xTe2 - g.xTe0);
+    const chordM = Math.max(0.015, xTe - xLe);
+    return {
+      sf,
+      yM: yTarget,
+      xLe,
+      xTe,
+      chordM,
+      maxChordM: chordM,
+      chordRatio: 1,
+      zBase: yTarget * Math.tan(g.dihedDeg * DEG) + ir.tunnel.tipFlexM * sf * sf,
+      camber: g.wingCam,
+      elevRad: g.elevDeg * DEG,
+      layers: ir.mass.wingLayers,
+    };
+  }
+
+  let maxChordM = 0.015;
+  let chosen = wingQuads[0];
+  let bestDist = Infinity;
+
+  for (const q of wingQuads) {
+    const cIn = Math.abs(q.te_in[0] - q.le_in[0]);
+    const cOut = Math.abs(q.te_out[0] - q.le_out[0]);
+    if (cIn > maxChordM) maxChordM = cIn;
+    if (cOut > maxChordM) maxChordM = cOut;
+
+    const yMin = Math.min(q.le_in[1], q.le_out[1]);
+    const yMax = Math.max(q.le_in[1], q.le_out[1]);
+    if (yTarget >= yMin - 1e-6 && yTarget <= yMax + 1e-6) {
+      chosen = q;
+      bestDist = 0;
+    } else if (bestDist > 0) {
+      const dist = yTarget < yMin ? yMin - yTarget : yTarget - yMax;
+      if (dist < bestDist) {
+        bestDist = dist;
+        chosen = q;
+      }
+    }
+  }
+
+  const dy = chosen.le_out[1] - chosen.le_in[1];
+  const v = Math.abs(dy) > 1e-6 ? clamp((yTarget - chosen.le_in[1]) / dy, 0, 1) : 0;
+  const xLe = chosen.le_in[0] + v * (chosen.le_out[0] - chosen.le_in[0]);
+  const xTe = chosen.te_in[0] + v * (chosen.te_out[0] - chosen.te_in[0]);
+  const zLe = chosen.le_in[2] + v * (chosen.le_out[2] - chosen.le_in[2]);
+  const chordM = Math.max(0.015, xTe - xLe);
+
+  return {
+    sf,
+    yM: yTarget,
+    xLe,
+    xTe,
+    chordM,
+    maxChordM,
+    chordRatio: clamp(chordM / maxChordM, 0.22, 1.0),
+    zBase: zLe + ir.tunnel.tipFlexM * sf * sf,
+    camber: chosen.camber,
+    elevRad: chosen.elevRad,
+    layers: chosen.layers,
+  };
 }

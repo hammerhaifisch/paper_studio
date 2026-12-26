@@ -334,10 +334,23 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
   assert.equal(crackedSpec.paper.material, 'heavy120');
 });
 
-test('educational How Paper Studio Works guide renders heading, SVG illustrations, and further reading', () => {
+test('Side Airfoil Slice chord scales with exact multi-segment B-2 sawtooth cross-section', () => {
+  const b2Spec = specFromPreset(getPreset('b2_spirit'));
+  const { ir } = evaluateAll(b2Spec, 7.0, 7.0);
+  const gRoot = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 5 });
+  const gMid = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 36 });
+  const gNotch = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 54 });
+
+  assert.ok(gRoot.chordMm > gMid.chordMm + 15, `Expected B-2 root chord (${gRoot.chordMm.toFixed(1)}mm) > mid chord (${gMid.chordMm.toFixed(1)}mm)`);
+  assert.ok(gMid.chordMm > gNotch.chordMm + 15, `Expected B-2 mid sawtooth chord (${gMid.chordMm.toFixed(1)}mm) > outer notch (${gNotch.chordMm.toFixed(1)}mm)`);
+  assert.ok(gRoot.chLen > gMid.chLen + 30 && gMid.chLen > gNotch.chLen + 30, 'Rendered slice pixel chord must visibly scale across B-2 sawtooth');
+});
+
+test('educational How Paper Studio Works guide renders heading, SVG illustrations, further reading, and no em-dashes', () => {
   const html = renderSimulationGuide();
   assert.ok(html.includes('id="guide-title"'), 'Guide must include accessible dialog title');
   assert.ok((html.match(/<svg\b/g) || []).length >= 4, 'Guide should include at least 4 inline SVG illustrations');
   assert.ok(html.includes('Further Reading'), 'Guide should include further reading citations');
   assert.ok(html.includes('method="dialog"'), 'Guide close control should use native form method="dialog"');
+  assert.equal(html.includes('—'), false, 'Guide prose should not contain em-dashes');
 });

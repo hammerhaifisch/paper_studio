@@ -4,9 +4,10 @@
  * 2. The dedicated full-width Side Airfoil Slice panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-9';
-import { DEG } from './config.js?v=20261225-9';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261225-9';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-12';
+import { DEG } from './config.js?v=20261225-12';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261225-12';
+import { sampleWingSectionAtSpan } from './physics.js?v=20261225-12';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -72,7 +73,7 @@ export function drawHudOverlay(hud, ir, pal, {
       ctx.fillText(text, p.x - tw * 0.5 + 5, p.y + yOff + 13);
     };
     drawTag(anchors.liftTip, `L ${ir.tunnel.liftN.toFixed(3)}N`, pal.pass, -24);
-    drawTag(anchors.dragTip, `D ${ir.tunnel.dragN.toFixed(3)}N`, pal.warn, -34);
+    drawTag(anchors.dragTip, `D ${ir.tunnel.dragN.toFixed(3)}N`, pal.warn, -30);
     drawTag(anchors.wtTip,   `W ${ir.tunnel.weightN.toFixed(3)}N`, pal.fail, 8);
   }
 
@@ -194,16 +195,20 @@ function sampleStreamlineByTime(sl, uTime) {
 /**
  * Compute (and memoize) the exact 2D Hess-Smith potential-flow solution and smooth adaptive RK4
  * streamlines mapped into canvas pixel coordinates for the Side Airfoil Slice panel.
+ * Scales chord length proportionally to the true local wing chord at `slicePct` so tapered,
+ * delta, and sawtooth trailing edges visibly lengthen and shorten as the span cut moves.
  */
 export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct }) {
   const compact = w < 440;
   const cx = w * 0.48;
   const cy = h * 0.54;
-  const chLen = clamp(w * (compact ? 0.44 : 0.36), 125, 290);
+  const sec = sampleWingSectionAtSpan(ir, slicePct / 100);
+  const maxChLen = clamp(w * (compact ? 0.48 : 0.42), 140, 320);
+  const chLen = clamp(maxChLen * sec.chordRatio, compact ? 54 : 78, maxChLen);
   const aR = clamp(wtAlphaDeg, -12, 28) * DEG;
-  const cam = ir.geom.wingCam;
-  const elevR = ir.geom.elevDeg * DEG;
-  const layersAt = slicePct < 30 ? Math.round(ir.mass.noseLayers) : slicePct < 55 ? Math.round(ir.mass.wingLayers) : 1;
+  const cam = sec.camber;
+  const elevR = sec.elevRad;
+  const layersAt = slicePct < 24 ? Math.max(Math.round(sec.layers), Math.round(ir.mass.noseLayers)) : Math.max(1, Math.round(sec.layers));
   const keelRatio = (spec.mode === 'origami' && slicePct <= 30) ? clamp(ir.geom.keelH / 0.032, 0, 1) * (1 - slicePct / 34) : 0;
   const stepU = clamp(ir.geom.effNoseRatio * 0.95, 0.20, 0.62);
 
@@ -217,10 +222,11 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const key = [
     Math.round(w / 4),
     Math.round(h / 4),
+    Math.round(chLen / 2),
     spec.mode,
     Math.round(wtAlphaDeg * 20),
     Math.round(cam * 2000),
-    Math.round(ir.geom.elevDeg * 20),
+    Math.round(elevR * 1000),
     layersAt,
     Math.round(stepU * 100),
   ].join('|');
@@ -279,7 +285,8 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   }));
 
   return {
-    compact, cx, cy, chLen, aR, elevR, layersAt, keelRatio, stepU, segs,
+    compact, cx, cy, chLen, chordMm: sec.chordM * 1000, chordRatio: sec.chordRatio,
+    aR, elevR, layersAt, keelRatio, stepU, segs,
     upperPts, lowerPts, keelPts, rotPt, streamlines, flow: solved.flow,
   };
 }
@@ -303,12 +310,13 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   }
 
   const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct });
-  const { compact, cx, cy, chLen, layersAt, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
+  const { compact, cx, cy, chLen, chordMm, layersAt, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
 
   const teStr = `${ir.geom.elevDeg >= 0 ? '+' : ''}${ir.geom.elevDeg.toFixed(1)}°`;
+  const cStr = `${Math.round(chordMm)} mm`;
   const metaTxt = w < 460
-    ? `${slicePct}% · ${layersAt}× · α ${wtAlphaDeg.toFixed(0)}° · TE ${teStr} · Cl ${ir.tunnel.cl.toFixed(2)}`
-    : `${slicePct}% · ${layersAt}× · V∞ ${wtSpeed.toFixed(1)} m/s · α ${wtAlphaDeg.toFixed(1)}° · TE ${teStr} · Cl ${ir.tunnel.cl.toFixed(2)} · RK4`;
+    ? `${slicePct}% · c ${cStr} · ${layersAt}× · α ${wtAlphaDeg.toFixed(0)}° · TE ${teStr}`
+    : `${slicePct}% · c ${cStr} · ${layersAt}× · V∞ ${wtSpeed.toFixed(1)} m/s · α ${wtAlphaDeg.toFixed(1)}° · TE ${teStr} · Cl ${ir.tunnel.cl.toFixed(2)}`;
   if (metaEl && metaTxt !== lastSliceMetaTxt) {
     lastSliceMetaTxt = metaTxt;
     metaEl.textContent = metaTxt;

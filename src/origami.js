@@ -3,8 +3,8 @@
  * parametric SVG diagram generators (Master Crease Map + Before/After steps).
  */
 
-import { clamp } from './math.js?v=20261225-9';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261225-9';
+import { clamp } from './math.js?v=20261225-12';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261225-12';
 
 const LANDMARKS = Object.freeze([
   [0.25, '1/4 sheet'],
