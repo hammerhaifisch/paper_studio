@@ -614,9 +614,21 @@ function renderOrigamiView() {
   const af = box.querySelector('#origami-autofix-btn');
   if (af) af.addEventListener('click', runAutoFixOrigami);
   box.querySelector('#fs-range').addEventListener('input', (e) => { activeFoldStep = Number(e.target.value); renderOrigamiView(); });
-  box.querySelector('#fs-prev').addEventListener('click', () => { if (activeFoldStep > 1) { activeFoldStep--; renderOrigamiView(); } });
-  box.querySelector('#fs-next').addEventListener('click', () => { if (activeFoldStep < rep.steps.length) { activeFoldStep++; renderOrigamiView(); } });
+  box.querySelector('#fs-prev').addEventListener('click', () => stepOrigami(-1));
+  box.querySelector('#fs-next').addEventListener('click', () => stepOrigami(1));
   box.querySelectorAll('.fs-btn').forEach((b) => b.addEventListener('click', () => { activeFoldStep = Number(b.dataset.fs); renderOrigamiView(); }));
+}
+
+function stepOrigami(delta) {
+  if (!latest) return;
+  const rep = latest.ir.origamiReport;
+  if (!rep.is_origami_mode || rep.steps.length === 0) return;
+  const next = clamp(activeFoldStep + delta, 1, rep.steps.length);
+  if (next === activeFoldStep) return;
+  activeFoldStep = next;
+  renderOrigamiView();
+  const activeBtn = byId('view-origami').querySelector(`.fs-btn[data-fs="${activeFoldStep}"]`);
+  if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
 }
 
 // Background Tier-1 physics Web Worker (3D VLM + 2D Viscous BL + RK4 6-DOF)
@@ -1275,6 +1287,23 @@ function init() {
 
   window.addEventListener('themechange', () => {
     if (currentView === 'origami') renderOrigamiView();
+  });
+
+  // Keyboard arrow navigation for Origami Blueprint steps (ignored when modals or form inputs are active)
+  window.addEventListener('keydown', (e) => {
+    if (currentView !== 'origami') return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (boundsDlg.open || guideDlg.open) return;
+    const target = e.target;
+    if (target instanceof Element && target.matches('input, select, textarea')) return;
+
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      stepOrigami(1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      stepOrigami(-1);
+    }
   });
 
   renderLoop();
