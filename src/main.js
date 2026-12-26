@@ -3,7 +3,7 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-8';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-9';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261225-8';
-import { evaluateAll } from './physics.js?v=20261225-8';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-8';
+} from './config.js?v=20261225-9';
+import { applyCoachFix, evaluateAll } from './physics.js?v=20261225-9';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-9';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,8 +29,8 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261225-8';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-8';
+} from './renderer3d.js?v=20261225-9';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-9';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -618,29 +618,77 @@ function renderOrigamiView() {
   box.querySelectorAll('.fs-btn').forEach((b) => b.addEventListener('click', () => { activeFoldStep = Number(b.dataset.fs); renderOrigamiView(); }));
 }
 
-function recompute() {
-  latest = evaluateAll(spec, wtSpeed, wtAlphaDeg);
+// Background Tier-1 physics Web Worker (3D VLM + 2D Viscous BL + RK4 6-DOF)
+let solverWorker = null;
+let latestWorkerJobId = 0;
+let workerDebounceId = 0;
+
+function ensureSolverWorker() {
+  if (solverWorker || typeof Worker === 'undefined') return solverWorker;
+  solverWorker = new Worker('./src/solver.worker.js?v=20261225-9', { type: 'module' });
+  solverWorker.onmessage = ({ data }) => {
+    if (!data || data.jobId !== latestWorkerJobId) return;
+    if (!data.ok) {
+      console.error('Tier-1 physics worker failed:', data.error);
+      return;
+    }
+    applyEvaluation(data.result);
+  };
+  solverWorker.onerror = (err) => {
+    console.error('Tier-1 physics worker error:', err.message || err);
+  };
+  return solverWorker;
+}
+
+function scheduleTier1Refine() {
+  if (workerDebounceId) clearTimeout(workerDebounceId);
+  const jobId = ++latestWorkerJobId;
+  const worker = ensureSolverWorker();
+  if (!worker) return;
+  const payload = { jobId, spec: structuredClone(spec), wtSpeed, wtAlphaDeg };
+  workerDebounceId = setTimeout(() => {
+    workerDebounceId = 0;
+    if (jobId !== latestWorkerJobId) return;
+    worker.postMessage(payload);
+  }, 55);
+}
+
+/** Update the single header error-bounds pill and dialog for the currently active view. */
+function renderBoundsUI() {
+  if (!latest) return;
+  const viewKey = currentView === 'matrix' ? 'matrix' : 'studio';
+  const eb = latest.boundsByView ? latest.boundsByView[viewKey] : latest.bounds;
+  const bBtn = byId('bounds-btn');
+  const ebStatus = eb.tier === 'high' ? 'pass' : eb.tier === 'moderate' ? 'warn' : 'fail';
+  bBtn.setAttribute('style', statusStyle(ebStatus));
+  bBtn.textContent = `${eb.tier === 'high' ? '✓' : eb.tier === 'moderate' ? '▲' : '✕'} ${eb.label}`;
+  bBtn.title = `${eb.scopeTitle} · ${eb.solverLabel}`;
+
+  byId('bounds-scope').textContent = eb.scopeTitle || 'Simulation Error Bounds';
+  const timeSuffix = latest.elapsedMs !== undefined && eb.fidelity === 'tier1' ? ` (${latest.elapsedMs} ms)` : '';
+  byId('bounds-solver').textContent = `${eb.solverLabel}${timeSuffix}`;
+  byId('err-lift').textContent = `±${Math.round(eb.liftE)}%`;
+  byId('err-drag').textContent = `±${Math.round(eb.dragE)}%`;
+  byId('err-third-label').textContent = viewKey === 'matrix' ? 'Range' : 'Overall';
+  byId('err-range').textContent = `±${Math.round(eb.rangeE)}%`;
+  byId('err-drivers').innerHTML = eb.drivers.map((x) => `<li>${escapeHtml(x)}</li>`).join('');
+}
+
+function applyEvaluation(result) {
+  latest = result;
   cachedPlaneGL = buildVolumetricAircraftBuffers(latest.ir, simTime);
   cachedFlightPlaneGL = buildVolumetricAircraftBuffers(latest.ir, 0);
 
   const ir = latest.ir;
   const d = ir.derivs;
   const t = ir.tunnel;
-  const eb = latest.bounds;
   const rep = ir.origamiReport;
 
   byId('mass-readout').textContent = `${(ir.mass.massKg * 1000).toFixed(1)} g`;
   byId('mat-trait').textContent = ir.mat.trait;
   byId('reset-preset-btn').disabled = isAtPresetDefault();
 
-  const bBtn = byId('bounds-btn');
-  const ebStatus = eb.tier === 'high' ? 'pass' : eb.tier === 'moderate' ? 'warn' : 'fail';
-  bBtn.setAttribute('style', statusStyle(ebStatus));
-  bBtn.textContent = `${eb.tier === 'high' ? '✓' : eb.tier === 'moderate' ? '▲' : '✕'} ${eb.label}`;
-  byId('err-lift').textContent = `±${Math.round(eb.liftE)}%`;
-  byId('err-drag').textContent = `±${Math.round(eb.dragE)}%`;
-  byId('err-range').textContent = `±${Math.round(eb.rangeE)}%`;
-  byId('err-drivers').innerHTML = eb.drivers.map((x) => `<li>${escapeHtml(x)}</li>`).join('');
+  renderBoundsUI();
 
   for (const ch of latest.chambers) {
     byId(`ct-${ch.id}`).textContent = ch.title;
@@ -731,12 +779,18 @@ function recompute() {
     const item = latest.coach[Number(btn.dataset.fix)];
     if (!item || !item.fix) return;
     pushUndo();
-    item.fix.apply(spec);
+    applyCoachFix(spec, item.fix.id);
     renderSliders();
     recompute();
   }));
 
   if (currentView === 'origami') renderOrigamiView();
+}
+
+function recompute() {
+  // Instant analytical preview keeps active dragging at 60 fps; background worker refines to Tier-1 ~55 ms after release
+  applyEvaluation(evaluateAll(spec, wtSpeed, wtAlphaDeg));
+  scheduleTier1Refine();
 }
 
 function setView(view) {
@@ -758,6 +812,7 @@ function setView(view) {
   byId('view-matrix').classList.toggle('hidden', view !== 'matrix');
   byId('view-matrix').classList.toggle('grid', view === 'matrix');
   byId('view-origami').classList.toggle('hidden', !isOrig);
+  renderBoundsUI();
 
   if (isOrig) renderOrigamiView();
 }

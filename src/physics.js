@@ -4,28 +4,33 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-8';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-8';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-8';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-9';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-9';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-9';
 
 /**
- * Shared thin-wing aerodynamic force coefficients (VLM linear lift + Polhamus
- * leading-edge vortex suction + smooth logistic post-stall blend).
+ * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
+ * Polhamus leading-edge vortex suction + viscous polar growth + Wieselsberger ground effect
+ * + smooth logistic post-stall blend).
  */
-export function computeAeroCoefficients(derivs, aspectRatio, alphaRad, damageFactor) {
+export function computeAeroCoefficients(derivs, aspectRatio, alphaRad, damageFactor, groundEffectFactor = 1.0) {
   const stallBlend = 1 / (1 + Math.exp((Math.abs(alphaRad) - derivs.alphaStallRad) / 0.11));
-  const clPotential = derivs.cl0 + derivs.clAlpha * alphaRad;
+  const geLiftBoost = 1 + 0.12 * (1 - groundEffectFactor);
+  const clPotential = (derivs.cl0 + derivs.clAlpha * alphaRad) * geLiftBoost;
   const clVortex = derivs.kvPolhamus * Math.sin(alphaRad) * Math.abs(Math.sin(alphaRad)) * Math.cos(alphaRad);
 
   const clRaw = stallBlend * (clPotential + clVortex) + (1 - stallBlend) * (1.65 * Math.sin(2 * alphaRad));
   const cl = clRaw * damageFactor;
 
+  const inducedTerm = ((clPotential * clPotential) / (Math.PI * aspectRatio * derivs.oswaldE)) * groundEffectFactor;
+  const viscousPolar = (derivs.viscousPolarQuad || 0) * alphaRad * alphaRad;
   const cdAttached =
     derivs.cd0 +
-    (clPotential * clPotential) / (Math.PI * aspectRatio * derivs.oswaldE) +
+    viscousPolar +
+    inducedTerm +
     Math.abs(clVortex) * Math.min(2.5, Math.abs(Math.tan(alphaRad)));
   const cdStalled = derivs.cd0 + 1.85 * Math.sin(alphaRad) ** 2;
-  const cd = clamp((stallBlend * cdAttached + (1 - stallBlend) * cdStalled) * (damageFactor < 1 ? 1.45 : 1.0), 0.015, 2.2);
+  const cd = clamp((stallBlend * cdAttached + (1 - stallBlend) * cdStalled) * (damageFactor < 1 ? 1.45 : 1.0), 0.012, 2.2);
 
   const cm = (derivs.cm0 + derivs.cmAlpha * alphaRad) * stallBlend - (1 - stallBlend) * 0.25 * Math.sin(alphaRad);
   return { cl, cd, cm, stallBlend };
@@ -33,9 +38,10 @@ export function computeAeroCoefficients(derivs, aspectRatio, alphaRad, damageFac
 
 /**
  * Compile an aircraft specification into 3D folded-layer panel geometry, mass/inertia
- * properties, stability derivatives, wind-tunnel structural loads, and origami report.
+ * properties, stability derivatives (fast analytical or refined Tier-1 3D VLM + 2D Viscous BL),
+ * wind-tunnel structural loads, and origami report.
  */
-export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
+export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = null) {
   const mat = getMaterial(spec.paper.material);
   const sheet = getSheet(spec.paper.sheet);
   const sw = sheet.widthMm / 1000;
@@ -567,61 +573,103 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
   const wingSpan = 2 * halfSpan;
   const ar = (wingSpan * wingSpan) / refArea;
 
-  let npX = npNum / refArea + 0.015 * mac * Math.sin(Math.max(0, sweepDeg) * DEG) - 0.018 * mac * sawVal;
-  if (canardArea > 0) npX -= (canardArea / refArea) * 0.35 * length;
-  if (tailArea > 0) npX += (tailArea / refArea) * (tailArm - npX) * 0.85;
-  if (spec.mode === 'origami' && (spec.origami.family === 'f117' || spec.origami.family === 'f22') && spec.origami.winglet_height_mm > 5) {
-    npX += 0.045 * mac * Math.sin(spec.origami.winglet_cant_deg * DEG);
+  const elevR = elevDeg * DEG;
+  const kvPolhamus = clamp(Math.PI * Math.pow(Math.sin(clamp(sweepDeg, 0, 76) * DEG), 1.35) * 0.92, 0.15, 3.1);
+  const vertArea = keelArea + wingletSideArea;
+
+  let npX, clAlpha, staticMarginPct, cmAlpha, cl0, cm0, cnBeta, clBeta, cyBeta, cmQ, clP, cnR, oswaldE;
+  let rootArmFrac = 0.45;
+  let alphaStallRad = clamp(13.5 + 0.20 * Math.max(0, sweepDeg), 13.5, 27.5) * DEG;
+  let viscousPolarQuad = 0;
+  let fidelity = 'fast';
+  let vlmPanels = 0;
+  let viscousMeta = null;
+
+  if (tier1Aero && tier1Aero.vlm) {
+    // Tier-1 Refined Aerodynamics: exact 3D Biot-Savart VLM + Trefftz-plane Oswald e
+    const vlm = tier1Aero.vlm;
+    fidelity = 'tier1';
+    vlmPanels = vlm.panelCount;
+    npX = vlm.npX;
+    clAlpha = vlm.clAlpha;
+    staticMarginPct = vlm.staticMarginPct;
+    cmAlpha = vlm.cmAlpha;
+    cl0 = vlm.cl0;
+    cm0 = vlm.cm0;
+    cyBeta = vlm.cyBeta;
+    clBeta = vlm.clBeta;
+    cnBeta = vlm.cnBeta;
+    cmQ = vlm.cmQ;
+    clP = vlm.clP;
+    cnR = vlm.cnR;
+    oswaldE = vlm.oswaldE;
+    rootArmFrac = vlm.rootArmFrac;
+    // Enforce destabilizing tailless penalty when zero vertical surfaces exist
+    if (vertArea < 0.0005 && cnBeta > -0.004) cnBeta = -0.012;
+  } else {
+    // Fast Analytical Preview (used during active slider/sculpt dragging for 60 fps responsiveness)
+    npX = npNum / refArea + 0.015 * mac * Math.sin(Math.max(0, sweepDeg) * DEG) - 0.018 * mac * sawVal;
+    if (canardArea > 0) npX -= (canardArea / refArea) * 0.35 * length;
+    if (tailArea > 0) npX += (tailArea / refArea) * (tailArm - npX) * 0.85;
+    if (spec.mode === 'origami' && (spec.origami.family === 'f117' || spec.origami.family === 'f22') && spec.origami.winglet_height_mm > 5) {
+      npX += 0.045 * mac * Math.sin(spec.origami.winglet_cant_deg * DEG);
+    }
+
+    const cosDihed = Math.cos(dihedDeg * DEG);
+    clAlpha = clamp((2 * Math.PI * ar) / (2 + Math.sqrt(4 + ar * ar * (1 + Math.tan(sweepDeg * DEG) ** 2))) * 0.96 * cosDihed, 1.3, 5.4);
+    const smFrac = (npX - cg[0]) / mac;
+    staticMarginPct = smFrac * 100;
+    cmAlpha = -clAlpha * smFrac;
+    cl0 = 2.6 * wingCam - 0.58 * elevR;
+    cm0 = -0.75 * wingCam + 0.52 * elevR;
+
+    const tailLever = Math.max(0.25 * length, length * 0.72 - cg[0]);
+    cnBeta = (vertArea / refArea) * (tailLever / wingSpan) * 0.62;
+    if (vertArea < 0.0005) cnBeta -= 0.018;
+    clBeta = -(0.0068 * dihedDeg + 0.00045 * Math.max(0, sweepDeg));
+    cyBeta = -(0.12 + 1.45 * (vertArea / refArea));
+    cmQ = clamp(-1.8 - 4.5 * (tailArea / refArea), -15, -0.9);
+    clP = clamp(-0.28 - 0.04 * ar, -0.75, -0.18);
+    cnR = clamp(-0.015 - 0.42 * (vertArea / refArea), -0.35, -0.008);
+    const wingletBoost = 0.14 * clamp(wingletH / Math.max(0.03, halfSpan), 0, 0.35);
+    oswaldE = clamp(0.82 - 0.002 * Math.abs(Math.abs(sweepDeg) - 35) + wingletBoost, 0.56, 0.94);
   }
 
-  const cosDihed = Math.cos(dihedDeg * DEG);
-  const clAlpha = clamp((2 * Math.PI * ar) / (2 + Math.sqrt(4 + ar * ar * (1 + Math.tan(sweepDeg * DEG) ** 2))) * 0.96 * cosDihed, 1.3, 5.4);
-  const smFrac = (npX - cg[0]) / mac;
-  const staticMarginPct = smFrac * 100;
-  const cmAlpha = -clAlpha * smFrac;
-  const elevR = elevDeg * DEG;
-  const cl0 = 2.6 * wingCam - 0.58 * elevR;
-  const cm0 = -0.75 * wingCam + 0.52 * elevR;
-  const kvPolhamus = clamp(Math.PI * Math.pow(Math.sin(clamp(sweepDeg, 0, 76) * DEG), 1.35) * 0.92, 0.15, 3.1);
-  const alphaStallRad = clamp(13.5 + 0.20 * Math.max(0, sweepDeg), 13.5, 27.5) * DEG;
-
-  const vertArea = keelArea + wingletSideArea;
-  const tailLever = Math.max(0.25 * length, length * 0.72 - cg[0]);
-  let cnBeta = (vertArea / refArea) * (tailLever / wingSpan) * 0.62;
-  if (vertArea < 0.0005) cnBeta -= 0.018;
-  const clBeta = -(0.0068 * dihedDeg + 0.00045 * Math.max(0, sweepDeg));
-  const cyBeta = -(0.12 + 1.45 * (vertArea / refArea));
-  const cmQ = clamp(-1.8 - 4.5 * (tailArea / refArea), -15, -0.9);
-  const clP = clamp(-0.28 - 0.04 * ar, -0.75, -0.18);
-  const cnR = clamp(-0.015 - 0.42 * (vertArea / refArea), -0.35, -0.008);
+  if (tier1Aero && tier1Aero.viscous) {
+    viscousMeta = tier1Aero.viscous;
+    alphaStallRad = clamp(alphaStallRad + viscousMeta.stallShiftDeg * DEG, 11.5 * DEG, 27.5 * DEG);
+    const opA = Math.max(4 * DEG, Math.abs(tunnelAlphaDeg) * DEG);
+    viscousPolarQuad = clamp(viscousMeta.viscousPolarDelta / (opA * opA), 0, 1.2);
+  }
 
   const trimAlphaRad = cmAlpha < -0.02 ? clamp(-cm0 / cmAlpha, 0.02, alphaStallRad * 0.82) : 6 * DEG;
   const clTrim = clamp(cl0 + clAlpha * trimAlphaRad + kvPolhamus * Math.sin(trimAlphaRad) ** 2 * Math.cos(trimAlphaRad), 0.16, 1.45);
   const trimSpeed = clamp(Math.sqrt((2 * massKg * GRAVITY) / (RHO * refArea * clTrim)), 2.8, 13.0);
   const reTrim = (trimSpeed * mac) / NU;
 
-  const reBlend = clamp((reTrim - 3e4) / 9e4, 0, 1);
-  const cf = (1.328 / Math.sqrt(Math.max(1e4, reTrim))) * (1 - reBlend) + (0.074 / Math.pow(Math.max(1e4, reTrim), 0.2)) * reBlend;
   const bluntBodyDrag = (spec.mode === 'origami' && spec.origami.family === 'shuttle') ? 0.028 : 0;
-  const cd0 = clamp(
-    cf * 2.35 +
-      0.30 * (thickM * noseLayers * 1.4 * wingSpan * 0.32) / refArea +
-      0.012 * (keelArea / refArea) +
-      0.010 * (wingletSideArea / refArea) +
-      0.036 * elevR * elevR +
-      0.004 * sawVal +
-      bluntBodyDrag +
-      0.004,
-    0.015,
-    0.16,
-  );
-  const wingletBoost = 0.14 * clamp(wingletH / Math.max(0.03, halfSpan), 0, 0.35);
-  const oswaldE = clamp(0.82 - 0.002 * Math.abs(Math.abs(sweepDeg) - 35) + wingletBoost, 0.56, 0.94);
+  const configDragAdd =
+    0.30 * (thickM * noseLayers * 1.4 * wingSpan * 0.32) / refArea +
+    0.012 * (keelArea / refArea) +
+    0.010 * (wingletSideArea / refArea) +
+    0.004 * sawVal +
+    bluntBodyDrag;
+
+  let cd0;
+  if (viscousMeta) {
+    // 2D Integral Boundary Layer Squire-Young profile drag + 3D folded configuration increments
+    cd0 = clamp(viscousMeta.cd0Section + configDragAdd + 0.012 * elevR * elevR, 0.012, 0.16);
+  } else {
+    const reBlend = clamp((reTrim - 3e4) / 9e4, 0, 1);
+    const cf = (1.328 / Math.sqrt(Math.max(1e4, reTrim))) * (1 - reBlend) + (0.074 / Math.pow(Math.max(1e4, reTrim), 0.2)) * reBlend;
+    cd0 = clamp(cf * 2.35 + configDragAdd + 0.036 * elevR * elevR + 0.004, 0.015, 0.16);
+  }
 
   const derivs = {
     cl0, clAlpha, cm0, cmAlpha, cyBeta, clBeta, cnBeta, cmQ, clP, cnR,
     cd0, oswaldE, kvPolhamus, alphaStallRad, npX, staticMarginPct,
     trimAlphaDeg: trimAlphaRad / DEG, trimSpeed, reTrim,
+    viscousPolarQuad, fidelity, vlmPanels, viscous: viscousMeta,
   };
 
   // Wind-tunnel forces and cantilever root bending stress
@@ -630,7 +678,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
   const rawLiftN = qWt * refArea * wtAeroUndamaged.cl;
   const weightN = massKg * GRAVITY;
 
-  const rootMoment = Math.abs(0.5 * rawLiftN) * (halfSpan * 0.45);
+  const rootMoment = Math.abs(0.5 * rawLiftN) * (halfSpan * rootArmFrac);
   const tEff = thickM * Math.pow(Math.max(1, wingLayers), 0.68);
   const b2BlendStiff = (spec.mode === 'origami' && spec.origami.family === 'b2') ? 2.8 : 1.0;
   const iSec = (mac * 0.80 * Math.pow(tEff, 3) / 12) * (1 + 2.4 * (Math.abs(dihedDeg) / 18)) * b2BlendStiff;
@@ -656,7 +704,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
   const dragN = qWt * refArea * wtAero.cd;
   const momentNm = qWt * refArea * mac * wtAero.cm;
 
-  const launchMoment = 0.5 * weightN * 1.45 * (halfSpan * 0.45);
+  const launchMoment = 0.5 * weightN * 1.45 * (halfSpan * rootArmFrac);
   const launchStressRatio = clamp(((2.4 * launchMoment * (0.5 * tEff)) / Math.max(1e-16, iSec)) / limitPa, 0, 2.5);
   const flightFailure = launchStressRatio >= 1.0 ? (mat.brittle ? 'cracked' : 'buckled') : 'intact';
 
@@ -670,53 +718,56 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg) {
     geom: { xLe0, xLe1, xLe2, xTe0, xTe1, xTe2, halfSpan, length, z1, z2, keelH, wingletH, cantR, wingCam, elevDeg, dihedDeg, sweepDeg, effNoseRatio, sawVal },
     mass: { massKg, cg, ixx, iyy, izz, mac, refArea, wingSpan, length, ar, sweepDeg, dihedDeg, noseLayers, wingLayers, thickM },
     derivs,
-    tunnel: { liftN, dragN, weightN, momentNm, cl: wtAero.cl, cd: wtAero.cd, stressMPa: stressPa / 1e6, limitMPa: mat.limitMPa, stressRatio, tipFlexM, tipFlexMm: tipFlexM * 1000, failureMode, flightFailure, launchStressRatio },
+    tunnel: { liftN, dragN, weightN, momentNm, cl: wtAero.cl, cd: wtAero.cd, stressMPa: stressPa / 1e6, limitMPa: mat.limitMPa, stressRatio, tipFlexM, tipFlexMm: tipFlexM * 1000, failureMode, flightFailure, launchStressRatio, rootArmFrac },
     origamiReport,
   };
 }
 
-/** 6-DOF rigid-body flight trajectory integrator in right-handed FRD/NED coordinates. */
+/**
+ * 4th-order Runge-Kutta (RK4) 6-DOF rigid-body flight trajectory integrator in right-handed
+ * FRD/NED coordinates with Wieselsberger ground effect near the floor.
+ */
 export function run6Dof(ir, v0, pitchDeg, rollDeg, z0Alt, pert, windFn, record) {
   const m = ir.mass, d = ir.derivs;
   const dmg = ir.tunnel.flightFailure === 'cracked' ? 0.48 : ir.tunnel.flightFailure === 'buckled' ? 0.58 : 1.0;
   let q = qFromEuler(rollDeg * DEG, pitchDeg * DEG, 0);
-  const pos = [0, 0, -z0Alt];
-  const vel = qRotate(q, [v0, 0, 0]);
-  const w = [0, 0, 0];
+  let pos = [0, 0, -z0Alt];
+  let vel = qRotate(q, [v0, 0, 0]);
+  let w = [0, 0, 0];
   const mass = m.massKg * pert.mScale;
   const ixx = m.ixx * pert.mScale, iyy = m.iyy * pert.mScale, izz = m.izz * pert.mScale;
-  const dt = 0.015;
+  const dt = 0.010;
   const samples = [];
   let t = 0, maxA = 0, tumbled = false;
 
-  for (let step = 0; step < 500; step++) {
-    const wi = windFn(t);
-    const vb = qRotateInv(q, [vel[0] - wi[0], vel[1] - wi[1], vel[2] + wi[2]]);
+  const evalDeriv = (pS, vS, wS, qS, time) => {
+    const wi = windFn(time);
+    const vb = qRotateInv(qS, [vS[0] - wi[0], vS[1] - wi[1], vS[2] + wi[2]]);
     const spd = Math.max(0.25, norm3(vb));
     const alpha = Math.atan2(vb[2], Math.max(0.05, vb[0]));
     const beta = Math.asin(clamp(vb[1] / spd, -0.98, 0.98));
-    maxA = Math.max(maxA, Math.abs(alpha / DEG));
 
-    if (qRotate(q, [0, 0, 1])[2] < -0.20 || Math.abs(w[0]) > 14 || Math.abs(w[1]) > 12 || Math.abs(w[2]) > 12) {
-      tumbled = true;
-    }
-    if (record && step % 3 === 0) {
-      samples.push({ t, x: pos[0], y: pos[1], z: Math.max(0, -pos[2]), q: [...q] });
+    // Wieselsberger ground effect when within 0.75 wingspans of the floor
+    const alt = Math.max(0.01, -pS[2]);
+    let geFactor = 1.0;
+    if (alt < 0.75 * m.wingSpan) {
+      const hRatio = (16 * alt) / Math.max(0.05, m.wingSpan);
+      geFactor = clamp((hRatio * hRatio) / (1 + hRatio * hRatio), 0.38, 1.0);
     }
 
     const qDyn = 0.5 * RHO * spd * spd;
     const aEff = alpha + pert.elevBias * 0.25;
-    const { cl, cd, stallBlend } = computeAeroCoefficients(d, m.ar, aEff, dmg);
+    const { cl, cd, stallBlend } = computeAeroCoefficients(d, m.ar, aEff, dmg, geFactor);
 
-    const fNed = qRotate(q, [
+    const fNed = qRotate(qS, [
       qDyn * m.refArea * (cl * Math.sin(alpha) - cd * Math.cos(alpha)),
       qDyn * m.refArea * (d.cyBeta * beta),
       qDyn * m.refArea * (-cl * Math.cos(alpha) - cd * Math.sin(alpha)),
     ]);
 
-    const ph = (w[0] * m.wingSpan) / (2 * spd);
-    const qh = (w[1] * m.mac) / (2 * spd);
-    const rh = (w[2] * m.wingSpan) / (2 * spd);
+    const ph = (wS[0] * m.wingSpan) / (2 * spd);
+    const qh = (wS[1] * m.mac) / (2 * spd);
+    const rh = (wS[2] * m.wingSpan) / (2 * spd);
     const cm =
       (d.cm0 + (d.cmAlpha + pert.cgShift * d.clAlpha) * aEff + 0.45 * pert.elevBias) * stallBlend -
       (1 - stallBlend) * 0.25 * Math.sin(aEff) +
@@ -725,28 +776,92 @@ export function run6Dof(ir, v0, pitchDeg, rollDeg, z0Alt, pert, windFn, record) 
     const mM = qDyn * m.refArea * m.mac * cm;
     const nM = qDyn * m.refArea * m.wingSpan * (d.cnBeta * beta + d.cnR * rh + pert.yawBias);
 
-    w[0] = clamp(w[0] + ((lM - (izz - iyy) * w[1] * w[2]) / ixx) * dt, -20, 20);
-    w[1] = clamp(w[1] + ((mM - (ixx - izz) * w[2] * w[0]) / iyy) * dt, -20, 20);
-    w[2] = clamp(w[2] + ((nM - (iyy - ixx) * w[0] * w[1]) / izz) * dt, -20, 20);
+    const dw = [
+      (lM - (izz - iyy) * wS[1] * wS[2]) / ixx,
+      (mM - (ixx - izz) * wS[2] * wS[0]) / iyy,
+      (nM - (iyy - ixx) * wS[0] * wS[1]) / izz,
+    ];
+    const [pR, qR, rR] = wS;
+    const [qx, qy, qz, qw] = qS;
+    const dq = [
+      0.5 * (qw * pR + qy * rR - qz * qR),
+      0.5 * (qw * qR + qz * pR - qx * rR),
+      0.5 * (qw * rR + qx * qR - qy * pR),
+      0.5 * (-qx * pR - qy * qR - qz * rR),
+    ];
+    const dv = [fNed[0] / mass, fNed[1] / mass, fNed[2] / mass + GRAVITY];
+    return { dp: vS, dv, dw, dq, alpha };
+  };
 
-    const [pR, qR, rR] = w;
-    const [qx, qy, qz, qw] = q;
+  const stepState = (p0, v0s, w0s, q0s, k, h) => ({
+    p: [p0[0] + k.dp[0] * h, p0[1] + k.dp[1] * h, p0[2] + k.dp[2] * h],
+    v: [v0s[0] + k.dv[0] * h, v0s[1] + k.dv[1] * h, v0s[2] + k.dv[2] * h],
+    w: [
+      clamp(w0s[0] + k.dw[0] * h, -20, 20),
+      clamp(w0s[1] + k.dw[1] * h, -20, 20),
+      clamp(w0s[2] + k.dw[2] * h, -20, 20),
+    ],
+    q: qNorm([
+      q0s[0] + k.dq[0] * h,
+      q0s[1] + k.dq[1] * h,
+      q0s[2] + k.dq[2] * h,
+      q0s[3] + k.dq[3] * h,
+    ]),
+  });
+
+  for (let step = 0; step < 750; step++) {
+    const k1 = evalDeriv(pos, vel, w, q, t);
+    maxA = Math.max(maxA, Math.abs(k1.alpha / DEG));
+
+    if (qRotate(q, [0, 0, 1])[2] < -0.20 || Math.abs(w[0]) > 14 || Math.abs(w[1]) > 12 || Math.abs(w[2]) > 12) {
+      tumbled = true;
+    }
+    if (record && step % 4 === 0) {
+      samples.push({ t, x: pos[0], y: pos[1], z: Math.max(0, -pos[2]), q: [...q] });
+    }
+
+    const s2 = stepState(pos, vel, w, q, k1, 0.5 * dt);
+    const k2 = evalDeriv(s2.p, s2.v, s2.w, s2.q, t + 0.5 * dt);
+    const s3 = stepState(pos, vel, w, q, k2, 0.5 * dt);
+    const k3 = evalDeriv(s3.p, s3.v, s3.w, s3.q, t + 0.5 * dt);
+    const s4 = stepState(pos, vel, w, q, k3, dt);
+    const k4 = evalDeriv(s4.p, s4.v, s4.w, s4.q, t + dt);
+
+    const prevPos = pos;
+    const h6 = dt / 6;
+    pos = [
+      pos[0] + h6 * (k1.dp[0] + 2 * k2.dp[0] + 2 * k3.dp[0] + k4.dp[0]),
+      pos[1] + h6 * (k1.dp[1] + 2 * k2.dp[1] + 2 * k3.dp[1] + k4.dp[1]),
+      pos[2] + h6 * (k1.dp[2] + 2 * k2.dp[2] + 2 * k3.dp[2] + k4.dp[2]),
+    ];
+    vel = [
+      vel[0] + h6 * (k1.dv[0] + 2 * k2.dv[0] + 2 * k3.dv[0] + k4.dv[0]),
+      vel[1] + h6 * (k1.dv[1] + 2 * k2.dv[1] + 2 * k3.dv[1] + k4.dv[1]),
+      vel[2] + h6 * (k1.dv[2] + 2 * k2.dv[2] + 2 * k3.dv[2] + k4.dv[2]),
+    ];
+    w = [
+      clamp(w[0] + h6 * (k1.dw[0] + 2 * k2.dw[0] + 2 * k3.dw[0] + k4.dw[0]), -20, 20),
+      clamp(w[1] + h6 * (k1.dw[1] + 2 * k2.dw[1] + 2 * k3.dw[1] + k4.dw[1]), -20, 20),
+      clamp(w[2] + h6 * (k1.dw[2] + 2 * k2.dw[2] + 2 * k3.dw[2] + k4.dw[2]), -20, 20),
+    ];
     q = qNorm([
-      qx + 0.5 * (qw * pR + qy * rR - qz * qR) * dt,
-      qy + 0.5 * (qw * qR + qz * pR - qx * rR) * dt,
-      qz + 0.5 * (qw * rR + qx * qR - qy * pR) * dt,
-      qw + 0.5 * (-qx * pR - qy * qR - qz * rR) * dt,
+      q[0] + h6 * (k1.dq[0] + 2 * k2.dq[0] + 2 * k3.dq[0] + k4.dq[0]),
+      q[1] + h6 * (k1.dq[1] + 2 * k2.dq[1] + 2 * k3.dq[1] + k4.dq[1]),
+      q[2] + h6 * (k1.dq[2] + 2 * k2.dq[2] + 2 * k3.dq[2] + k4.dq[2]),
+      q[3] + h6 * (k1.dq[3] + 2 * k2.dq[3] + 2 * k3.dq[3] + k4.dq[3]),
     ]);
-
-    vel[0] += (fNed[0] / mass) * dt;
-    vel[1] += (fNed[1] / mass) * dt;
-    vel[2] += (fNed[2] / mass + GRAVITY) * dt;
-    pos[0] += vel[0] * dt;
-    pos[1] += vel[1] * dt;
-    pos[2] += vel[2] * dt;
     t += dt;
 
     if (pos[2] >= 0) {
+      // Exact linear interpolation to ground touchdown z = 0
+      const dz = pos[2] - prevPos[2];
+      const frac = dz > 1e-7 ? clamp((0 - prevPos[2]) / dz, 0, 1) : 1;
+      pos = [
+        prevPos[0] + frac * (pos[0] - prevPos[0]),
+        prevPos[1] + frac * (pos[1] - prevPos[1]),
+        0,
+      ];
+      t = t - dt + frac * dt;
       if (record) samples.push({ t, x: pos[0], y: pos[1], z: 0, q: [...q] });
       break;
     }
@@ -756,9 +871,160 @@ export function run6Dof(ir, v0, pitchDeg, rollDeg, z0Alt, pert, windFn, record) 
   return { samples, range, drift: Math.abs(pos[1]), time: t, maxA, tumbled, dived: t < 0.75 && range < 3.5 };
 }
 
-/** Run the complete 6-chamber flight test matrix, uncertainty bounds, and deterministic Flight Coach. */
-export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
-  const ir = compileAirframe(spec, wtSpeed, wtAlphaDeg);
+/**
+ * Compute honest, regime- and solver-specific uncertainty bounds for a specific active view:
+ *   - `studio`: current Wind Tunnel flow condition (wtSpeed, wtAlphaDeg, local Re, LSB, flex)
+ *   - `matrix`: 6-Chamber flight bench (solver accuracy + explicit note on hand-throw variance)
+ */
+function computeRegimeBounds({
+  view,
+  ir,
+  wtSpeed,
+  wtAlphaDeg,
+  maxFlightA,
+  fbwUnstable,
+  anyTumbled,
+}) {
+  const d = ir.derivs;
+  const isTier1 = d.fidelity === 'tier1';
+  const solverLabel = isTier1
+    ? `3D VLM (${d.vlmPanels} panels) · 2D Viscous BL · RK4 6-DOF`
+    : 'Fast Analytical Preview · RK4 6-DOF (auto-refining…)';
+
+  // Base solver uncertainty for attached steady flow
+  let liftE = isTier1 ? 4.5 : 8.0;
+  let dragE = isTier1 ? 6.5 : 12.0;
+  const drivers = [];
+
+  if (view === 'studio') {
+    const reWt = (wtSpeed * ir.mass.mac) / NU;
+    const absA = Math.abs(wtAlphaDeg);
+    const visc = d.viscous;
+
+    if (isTier1) {
+      drivers.push(`Active solver: 3D Biot-Savart VLM (${d.vlmPanels} panels) + 2D Thwaites/Head BL at Re ≈ ${Math.round(reWt / 1000)}k, α = ${wtAlphaDeg.toFixed(1)}°.`);
+    } else {
+      drivers.push(`Instant preview while dragging (Re ≈ ${Math.round(reWt / 1000)}k); 3D VLM + viscous BL refines automatically on release.`);
+    }
+
+    if (visc && visc.bubbleBurst) {
+      liftE += 5.5;
+      dragE += 8.0;
+      drivers.push(`Low-Re laminar separation bubble burst detected on upper surface (x/c ≈ ${visc.xSepUpper.toFixed(2)}): separated shear flow widens drag bounds.`);
+    } else if (reWt < 4.5e4 || (visc && visc.hasLSB)) {
+      liftE += 1.5;
+      dragE += 3.0;
+      drivers.push(`Low-Re laminar separation bubble regime (Re ≈ ${Math.round(reWt / 1000)}k): transition & reattachment add modest viscous uncertainty.`);
+    } else {
+      drivers.push(`Attached thin-wing regime (Re ≈ ${Math.round(reWt / 1000)}k, α = ${wtAlphaDeg.toFixed(1)}°): steady potential + boundary-layer coupling.`);
+    }
+
+    if (absA > 21) {
+      liftE += 14;
+      dragE += 18;
+      drivers.push(`Deep stall / vortex burst (α = ${absA.toFixed(0)}°): massive unsteady separation exceeds steady VLM/BL theory.`);
+    } else if (absA > 14) {
+      liftE += 5;
+      dragE += 7;
+      drivers.push(`High angle of attack (α = ${absA.toFixed(0)}°): leading-edge vortex lift & incipient separation widen error bars.`);
+    }
+
+    if (ir.tunnel.failureMode === 'cracked') {
+      liftE += 14;
+      dragE += 18;
+      drivers.push(`Brittle ${ir.mat.name} cracked at root crease — fractured aerodynamics are highly nonlinear.`);
+    } else if (ir.tunnel.failureMode === 'buckled' || ir.tunnel.failureMode === 'bending') {
+      liftE += 6.5;
+      dragE += 8.5;
+      drivers.push(`Aeroelastic flex (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm) alters effective dihedral & camber under load.`);
+    }
+
+    const rangeE = Math.min(45, 0.50 * liftE + 0.55 * dragE);
+    const tier = (rangeE <= 8.5 && absA <= 14 && ir.tunnel.failureMode === 'intact')
+      ? 'high'
+      : (rangeE <= 18 && absA <= 21)
+      ? 'moderate'
+      : 'low';
+
+    return {
+      view: 'studio',
+      scopeTitle: 'Wind Tunnel (Current Condition)',
+      solverLabel,
+      fidelity: d.fidelity,
+      tier,
+      label: `±${Math.round(rangeE)}% est.`,
+      liftE: Math.round(liftE),
+      dragE: Math.round(dragE),
+      rangeE: Math.round(rangeE),
+      drivers,
+    };
+  }
+
+  // Test Matrix view: 6-chamber flight bench
+  if (isTier1) {
+    drivers.push(`Active solver: 3D VLM (${d.vlmPanels} panels) + 2D Viscous BL + RK4 6-DOF with ground effect (Re_trim ≈ ${Math.round(d.reTrim / 1000)}k).`);
+  } else {
+    drivers.push(`Instant preview while dragging; 3D VLM + viscous BL refines automatically on release.`);
+  }
+
+  if (d.reTrim < 4.5e4) {
+    liftE += 2.0;
+    dragE += 3.5;
+    drivers.push(`Low trim Reynolds number (${Math.round(d.reTrim / 1000)}k): low-Re laminar bubbles affect glide polar.`);
+  }
+
+  if (maxFlightA > 22) {
+    liftE += 11;
+    dragE += 15;
+    drivers.push(`Gust / Headwind stall excursion (peak α = ${maxFlightA.toFixed(0)}°): unsteady post-stall separation widens flight-bench uncertainty.`);
+  } else if (maxFlightA > 15) {
+    liftE += 4;
+    dragE += 6;
+    drivers.push(`Moderate high-α excursion in gust chambers (peak α = ${maxFlightA.toFixed(0)}°).`);
+  }
+
+  if (fbwUnstable || anyTumbled) {
+    liftE += 7;
+    dragE += 9;
+    drivers.push(`Unaugmented instability / tumble detected: chaotic trajectories are sensitive to tiny initial perturbations.`);
+  }
+
+  if (ir.tunnel.flightFailure === 'cracked') {
+    liftE += 14;
+    dragE += 18;
+    drivers.push(`Brittle ${ir.mat.name} fractures under launch load — post-failure flight path is highly nonlinear.`);
+  } else if (ir.tunnel.flightFailure === 'buckled') {
+    liftE += 8;
+    dragE += 10;
+    drivers.push(`Wings buckle under launch g-load — aeroelastic deformation degrades glide predictability.`);
+  }
+
+  drivers.push(`Real-world note: hand-throw speed/angle and paper-crease asymmetry add ±8–12% physical scatter beyond solver bounds (sampled in Build Tolerance).`);
+
+  const rangeE = Math.min(45, 0.55 * liftE + 0.65 * dragE);
+  const tier = (rangeE <= 10.5 && maxFlightA <= 16 && !fbwUnstable && ir.tunnel.flightFailure === 'intact')
+    ? 'high'
+    : (rangeE <= 20 && maxFlightA <= 23)
+    ? 'moderate'
+    : 'low';
+
+  return {
+    view: 'matrix',
+    scopeTitle: 'Test Matrix (6-Chamber Flight Bench)',
+    solverLabel,
+    fidelity: d.fidelity,
+    tier,
+    label: `±${Math.round(rangeE)}% est.`,
+    liftE: Math.round(liftE),
+    dragE: Math.round(dragE),
+    rangeE: Math.round(rangeE),
+    drivers,
+  };
+}
+
+/** Run the complete 6-chamber flight test matrix, view-aware uncertainty bounds, and deterministic Flight Coach. */
+export function evaluateAll(spec, wtSpeed, wtAlphaDeg, tier1Aero = null) {
+  const ir = compileAirframe(spec, wtSpeed, wtAlphaDeg, tier1Aero);
   const d = ir.derivs;
   const z0 = 1.65;
   const vL = clamp(d.trimSpeed * 1.15, 4.2, 8.5);
@@ -810,6 +1076,7 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
   const pitchS = d.staticMarginPct > 2.0 && d.cmAlpha < -0.04;
   const yawS = d.cnBeta > 0.008;
   const rollS = d.clBeta < -0.005;
+  const fbwUnstable = !pitchS || !yawS;
   const stOf = (sc) => (sc >= 70 ? 'pass' : sc >= 42 ? 'warn' : 'fail');
 
   const chambers = [
@@ -824,31 +1091,28 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
   let overall = clamp(0.24 * calmS + 0.16 * headS + 0.12 * tailS + 0.18 * crossS + 0.14 * envS + 0.16 * tolPct, 0, 100);
   if (ir.tunnel.flightFailure !== 'intact') overall *= 0.65;
 
-  // Honest regime-aware simulation uncertainty bounds
-  const maxA = Math.max(calm.maxA, head.maxA, cross.maxA, Math.abs(wtAlphaDeg));
-  let liftE = 7, dragE = 11;
-  const drivers = [];
-  if (d.reTrim < 4.5e4) {
-    liftE += 3; dragE += 5;
-    drivers.push(`Low Re (${Math.round(d.reTrim / 1000)}k): laminar separation adds viscous uncertainty.`);
-  } else {
-    drivers.push(`Attached thin-wing regime (Re ≈ ${Math.round(d.reTrim / 1000)}k): VLM + Polhamus calibrated.`);
-  }
-  if (maxA > 22) {
-    liftE += 15; dragE += 20;
-    drivers.push(`Deep stall / vortex burst (α = ${maxA.toFixed(0)}°): separated flow exceeds potential flow.`);
-  }
-  if (ir.tunnel.failureMode === 'cracked') {
-    liftE += 14; dragE += 18;
-    drivers.push(`Brittle ${ir.mat.name} cracked at root crease — fractured aerodynamics are highly nonlinear.`);
-  } else if (ir.tunnel.failureMode === 'buckled' || ir.tunnel.failureMode === 'bending') {
-    liftE += 8; dragE += 10;
-    drivers.push(`Aeroelastic flex (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm) alters effective dihedral & camber.`);
-  }
-  const rangeE = Math.min(45, 0.55 * liftE + 0.65 * dragE);
-  const tier = (rangeE <= 13.5 && maxA < 17 && ir.tunnel.failureMode === 'intact') ? 'high' : (rangeE <= 23 && maxA < 24) ? 'moderate' : 'low';
+  const maxFlightA = Math.max(calm.maxA, head.maxA, cross.maxA);
+  const anyTumbled = calm.tumbled || head.tumbled || cross.tumbled;
+  const studioBounds = computeRegimeBounds({
+    view: 'studio',
+    ir,
+    wtSpeed,
+    wtAlphaDeg,
+    maxFlightA,
+    fbwUnstable,
+    anyTumbled,
+  });
+  const matrixBounds = computeRegimeBounds({
+    view: 'matrix',
+    ir,
+    wtSpeed,
+    wtAlphaDeg,
+    maxFlightA,
+    fbwUnstable,
+    anyTumbled,
+  });
 
-  // Deterministic Flight Coach recommendations
+  // Deterministic Flight Coach recommendations (pure serializable action IDs for Web Worker transfer)
   const coach = [];
   const isO = spec.mode === 'origami';
   if (ir.tunnel.failureMode === 'cracked') {
@@ -856,14 +1120,14 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
       severity: 'fail',
       title: `Wing Root Cracked (${ir.mat.name})`,
       body: `Peak stress (${ir.tunnel.stressMPa.toFixed(1)} MPa) exceeded brittle fracture limit (${ir.tunnel.limitMPa} MPa). Switch to ductile paper or thicken root chord.`,
-      fix: { label: 'Switch to Crisp 120 gsm Paper', apply: (s) => { s.paper.material = 'heavy120'; } },
+      fix: { id: 'switch_heavy120', label: 'Switch to Crisp 120 gsm Paper' },
     });
   } else if (ir.tunnel.failureMode === 'buckled') {
     coach.push({
       severity: 'fail',
       title: `Crease Buckled (${ir.mat.name})`,
       body: `Flimsy wings folded upward (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm flex) under aerodynamic load. Use stiffer paper or add winglets.`,
-      fix: { label: 'Upgrade to 120 gsm Paper', apply: (s) => { s.paper.material = 'heavy120'; } },
+      fix: { id: 'switch_heavy120', label: 'Upgrade to 120 gsm Paper' },
     });
   }
   if (isO && spec.origami.family === 'b2' && !yawS) {
@@ -871,28 +1135,28 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
       severity: 'fail',
       title: 'Tailless B-2 Yaw Instability (FBW)',
       body: `Zero keel gives Cnβ = ${d.cnBeta.toFixed(3)} (unstable without split-drag rudders). Origami blueprint remains foldable.`,
-      fix: { label: 'Stabilize B-2 (Tip Fins + Reflex)', apply: (s) => { s.origami.nose_lock_layers = Math.min(4, s.origami.nose_lock_layers + 1); s.origami.winglet_height_mm = 11; s.origami.dihedral_deg += 4; s.origami.elevator_deg += 3.5; } },
+      fix: { id: 'stabilize_b2', label: 'Stabilize B-2 (Tip Fins + Reflex)' },
     });
   } else if (isO && spec.origami.family === 'f117' && !pitchS) {
     coach.push({
       severity: 'fail',
       title: 'F-117 Relaxed Pitch (FBW)',
       body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (aft CG like the real jet). Origami blueprint remains foldable.`,
-      fix: { label: 'Stabilize F-117 (+2 Nose Locks + Reflex)', apply: (s) => { s.origami.nose_lock_layers = Math.min(4, s.origami.nose_lock_layers + 2); s.origami.keel_depth_mm = 14; s.origami.dihedral_deg += 5; s.origami.elevator_deg += 3.5; } },
+      fix: { id: 'stabilize_f117', label: 'Stabilize F-117 (+2 Nose Locks + Reflex)' },
     });
   } else if (isO && spec.origami.family === 'x29' && !pitchS) {
     coach.push({
       severity: 'fail',
       title: 'X-29 Forward-Sweep Instability (FBW)',
       body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (forward-swept wings + canards shift AC ahead of CG). Origami blueprint remains foldable.`,
-      fix: { label: 'Stabilize X-29 (+2 Nose Locks + Trim)', apply: (s) => { s.origami.nose_lock_layers = Math.min(4, s.origami.nose_lock_layers + 2); s.origami.dihedral_deg = Math.max(5, s.origami.dihedral_deg + 3); s.origami.elevator_deg += 3.5; } },
+      fix: { id: 'stabilize_x29', label: 'Stabilize X-29 (+2 Nose Locks + Trim)' },
     });
   } else if (!pitchS) {
     coach.push({
       severity: 'fail',
       title: `Pitch Unstable (SM ${d.staticMarginPct.toFixed(1)}%)`,
       body: 'CG is too far aft relative to the Neutral Point.',
-      fix: isO ? { label: 'Add +1 Nose Lock Layer', apply: (s) => { s.origami.nose_lock_layers = Math.min(4, s.origami.nose_lock_layers + 1); s.origami.elevator_deg += 1.5; } } : null,
+      fix: isO ? { id: 'add_nose_lock', label: 'Add +1 Nose Lock Layer' } : null,
     });
   }
   if (!yawS && !(isO && spec.origami.family === 'b2')) {
@@ -900,17 +1164,7 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
       severity: 'fail',
       title: `Weak Yaw Stability (Cnβ ${d.cnBeta.toFixed(3)})`,
       body: 'Add vertical keel depth or upturned wingtips behind CG.',
-      fix: {
-        label: 'Add 14 mm Winglets',
-        apply: (s) => {
-          if (s.mode === 'origami') {
-            s.origami.winglet_height_mm = 14;
-            s.origami.keel_depth_mm = Math.max(16, s.origami.keel_depth_mm);
-          } else {
-            s.sandbox.fin_height_mm = 24;
-          }
-        },
-      },
+      fix: { id: 'add_winglets', label: 'Add 14 mm Winglets' },
     });
   }
   if (coach.length === 0) {
@@ -924,13 +1178,55 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg) {
 
   return {
     ir,
+    fidelity: d.fidelity,
     overall,
     calmRange: calm.range,
     glideRatio: effLd,
     tolPct,
-    eigen: { pitchS, yawS, rollS, fbwUnstable: !pitchS || !yawS },
-    bounds: { tier, label: `±${Math.round(rangeE)}% est.`, liftE, dragE, rangeE, drivers },
+    eigen: { pitchS, yawS, rollS, fbwUnstable },
+    bounds: studioBounds,
+    boundsByView: { studio: studioBounds, matrix: matrixBounds },
     chambers,
     coach,
   };
+}
+
+/** Apply a deterministic Flight Coach recommendation by action ID to an aircraft specification. */
+export function applyCoachFix(spec, fixId) {
+  switch (fixId) {
+    case 'switch_heavy120':
+      spec.paper.material = 'heavy120';
+      return true;
+    case 'stabilize_b2':
+      spec.origami.nose_lock_layers = Math.min(4, spec.origami.nose_lock_layers + 1);
+      spec.origami.winglet_height_mm = 11;
+      spec.origami.dihedral_deg += 4;
+      spec.origami.elevator_deg += 3.5;
+      return true;
+    case 'stabilize_f117':
+      spec.origami.nose_lock_layers = Math.min(4, spec.origami.nose_lock_layers + 2);
+      spec.origami.keel_depth_mm = 14;
+      spec.origami.dihedral_deg += 5;
+      spec.origami.elevator_deg += 3.5;
+      return true;
+    case 'stabilize_x29':
+      spec.origami.nose_lock_layers = Math.min(4, spec.origami.nose_lock_layers + 2);
+      spec.origami.dihedral_deg = Math.max(5, spec.origami.dihedral_deg + 3);
+      spec.origami.elevator_deg += 3.5;
+      return true;
+    case 'add_nose_lock':
+      spec.origami.nose_lock_layers = Math.min(4, spec.origami.nose_lock_layers + 1);
+      spec.origami.elevator_deg += 1.5;
+      return true;
+    case 'add_winglets':
+      if (spec.mode === 'origami') {
+        spec.origami.winglet_height_mm = 14;
+        spec.origami.keel_depth_mm = Math.max(16, spec.origami.keel_depth_mm);
+      } else {
+        spec.sandbox.fin_height_mm = 24;
+      }
+      return true;
+    default:
+      throw new Error(`Unknown Flight Coach fix action: "${fixId}"`);
+  }
 }

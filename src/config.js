@@ -179,7 +179,7 @@ export const PRESETS = Object.freeze([
     mode: 'origami',
     fbw: null,
     tagline: 'World-record-style nose-weighted glider for maximum calm-air distance.',
-    origami: { family: 'glider', nose_fold_ratio: 0.42, nose_lock_layers: 3, wing_span_ratio: 0.68, sweep_deg: 52, keel_depth_mm: 18, dihedral_deg: 6.5, winglet_height_mm: 9, winglet_cant_deg: 5, elevator_deg: 6.4, camber_pct: 1.4, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
+    origami: { family: 'glider', nose_fold_ratio: 0.42, nose_lock_layers: 4, wing_span_ratio: 0.68, sweep_deg: 52, keel_depth_mm: 18, dihedral_deg: 6.5, winglet_height_mm: 9, winglet_cant_deg: 5, elevator_deg: 6.4, camber_pct: 1.4, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
   },
   {
     id: 'sky_king',
@@ -301,7 +301,7 @@ export const PRESETS = Object.freeze([
     fbw: null,
     tagline: 'High-aspect cambered balsa T-tail sailplane — increase airspeed to test brittle cracking, or use Auto-Fix to convert to foldable origami.',
     origami: { family: 'glider', nose_fold_ratio: 0.40, nose_lock_layers: 3, wing_span_ratio: 0.70, sweep_deg: 24, keel_depth_mm: 18, dihedral_deg: 8.0, winglet_height_mm: 12, winglet_cant_deg: 0, elevator_deg: 5.5, camber_pct: 3.4, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
-    sandbox: { wingspan_mm: 320, root_chord_mm: 78, tip_chord_mm: 40, sweep_deg: 8, dihedral_deg: 8.0, camber_pct: 4.5, tail_span_mm: 96, fin_height_mm: 34, winglet_height_mm: 0, elevator_deg: 4.0, ballast_grams: 6.4, ballast_x_pct: 4 },
+    sandbox: { wingspan_mm: 320, root_chord_mm: 78, tip_chord_mm: 40, sweep_deg: 8, dihedral_deg: 8.0, camber_pct: 4.5, tail_span_mm: 112, fin_height_mm: 34, winglet_height_mm: 0, elevator_deg: 4.0, ballast_grams: 8.5, ballast_x_pct: 2 },
   },
 ]);
 

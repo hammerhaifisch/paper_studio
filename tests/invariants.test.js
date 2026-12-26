@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEFAULT_SANDBOX_SPEC, getMaterial, getPreset, getSheet, PRESETS } from '../src/config.js';
-import { evaluateAll } from '../src/physics.js';
+import { DEFAULT_SANDBOX_SPEC, DEG, getMaterial, getPreset, getSheet, PRESETS } from '../src/config.js';
+import { applyCoachFix, evaluateAll } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
 import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays } from '../src/renderer3d.js';
 import { computeAirfoilSliceGeometry } from '../src/slice2d.js';
+import { solveVlm3D } from '../src/vlm3d.js';
+import { solveViscousSection } from '../src/viscous2d.js';
+import { evaluateTier1 } from '../src/tier1.js';
 
 const MOCK_PALETTE = {
   primary: '#2563eb',
@@ -31,6 +34,7 @@ test('boundary lookups fail explicitly on unknown IDs', () => {
   assert.throws(() => getMaterial('unknown_material'), /Unknown material/);
   assert.throws(() => getSheet('unknown_sheet'), /Unknown sheet size/);
   assert.throws(() => getPreset('unknown_preset'), /Unknown aircraft preset/);
+  assert.throws(() => applyCoachFix(specFromPreset(PRESETS[0]), 'unknown_fix'), /Unknown Flight Coach fix/);
 });
 
 test('all 14 presets compile, evaluate 6 chambers, and build valid 3D meshes', () => {
@@ -218,4 +222,113 @@ test('Side Airfoil Slice solves exact Hess-Smith 2D potential flow (V·n = 0, Ku
     g2.flow.cl2d > thinTheory * 0.90 && g2.flow.cl2d < thinTheory * 1.25,
     `Expected Cl_2D near thin-airfoil theory (${thinTheory.toFixed(2)}), got ${g2.flow.cl2d.toFixed(2)}`,
   );
+});
+
+test('3D VLM matches textbook flat rectangular wing lift slope, neutral point, damping, and dihedral roll stability', () => {
+  const makeRectWing = (ar, dihedralDeg = 0) => {
+    const c = 0.10;
+    const b = ar * c;
+    const halfB = 0.5 * b;
+    const zTip = halfB * Math.tan(dihedralDeg * DEG);
+    return {
+      quads: [
+        { role: 'wing', camber: 0, elevRad: 0, le_in: [0, 0, 0], le_out: [0, halfB, zTip], te_in: [c, 0, 0], te_out: [c, halfB, zTip], span0: 0, span1: 1 },
+        { role: 'wing', camber: 0, elevRad: 0, le_in: [0, 0, 0], le_out: [0, -halfB, zTip], te_in: [c, 0, 0], te_out: [c, -halfB, zTip], span0: 0, span1: 1 },
+      ],
+      mass: { cg: [0.25 * c, 0, 0], refArea: b * c, wingSpan: b, mac: c, ar },
+    };
+  };
+
+  // AR=6 thin flat rectangular wing: textbook VLM CLa ~ 4.35-4.55, x_NP ~ 0.24c, Clp ~ -0.45
+  const r6 = solveVlm3D(makeRectWing(6, 0));
+  assert.ok(r6.clAlpha > 4.1 && r6.clAlpha < 4.7, `AR=6 CLa out of range: ${r6.clAlpha}`);
+  assert.ok(r6.npX / 0.10 > 0.21 && r6.npX / 0.10 < 0.27, `AR=6 x_NP/c out of range: ${r6.npX / 0.10}`);
+  assert.ok(r6.clP < -0.38 && r6.clP > -0.60, `AR=6 Clp out of range: ${r6.clP}`);
+  assert.ok(r6.cmQ < -0.4, `AR=6 Cmq must be damping (< -0.4): ${r6.cmQ}`);
+
+  // AR=2 low-aspect-ratio flat wing: textbook CLa ~ 2.45-2.80, AC shifts slightly forward (~0.21-0.23c)
+  const r2 = solveVlm3D(makeRectWing(2, 0));
+  assert.ok(r2.clAlpha > 2.3 && r2.clAlpha < 2.9, `AR=2 CLa out of range: ${r2.clAlpha}`);
+  assert.ok(r2.npX < r6.npX, 'Low-AR wing neutral point should sit slightly forward of high-AR wing');
+
+  // Positive 10 deg dihedral produces restoring roll stability (Cl_beta < 0)
+  const r6Dihed = solveVlm3D(makeRectWing(6, 10));
+  assert.ok(r6Dihed.clBeta < -0.05, `Positive dihedral must yield negative Cl_beta, got ${r6Dihed.clBeta}`);
+});
+
+test('2D Integral Boundary Layer solver matches low-Re flat-plate scaling and detects LSB', () => {
+  const plate = (alphaDeg, reynolds) =>
+    solveViscousSection({
+      alphaRad: alphaDeg * DEG,
+      camber: 0,
+      elevRad: 0,
+      isSandbox: false,
+      layersAt: 1.5,
+      stepU: 0.35,
+      reynolds,
+    });
+
+  const cd20k = plate(0, 20000).cd0Section;
+  const cd50k = plate(0, 50000).cd0Section;
+  const cd100k = plate(0, 100000).cd0Section;
+  const cd200k = plate(0, 200000).cd0Section;
+
+  // Monotonic laminar-to-transitional Reynolds number scaling
+  assert.ok(cd20k > cd50k && cd50k > cd100k && cd100k > cd200k, `Cd0 should decrease with Re: ${cd20k}, ${cd50k}, ${cd100k}, ${cd200k}`);
+  // Realistic Pelletier-Mueller / Blasius flat-plate range at Re = 50k
+  assert.ok(cd50k > 0.011 && cd50k < 0.025, `Cd0 at Re=50k out of physical range: ${cd50k}`);
+
+  // Viscous drag grows with angle of attack and detects laminar separation bubble
+  const a0 = plate(0, 50000);
+  const a6 = plate(6, 50000);
+  const a12 = plate(12, 50000);
+  assert.ok(a0.cdProfileAtAlpha < a6.cdProfileAtAlpha && a6.cdProfileAtAlpha < a12.cdProfileAtAlpha, 'Viscous profile drag should increase monotonically with alpha');
+  assert.equal(a6.hasLSB, true, 'Thin plate at Re=50k, alpha=6 deg should detect an LSB');
+});
+
+test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable, and reports honest view-aware bounds', () => {
+  const fbwIds = new Set(['f117_nighthawk', 'b2_spirit', 'x29_forward']);
+
+  for (const preset of PRESETS) {
+    const spec = specFromPreset(preset);
+    const res = evaluateTier1(spec, 6.5, 7.0);
+
+    // Must survive Structured Clone (Web Worker postMessage contract)
+    const cloned = structuredClone(res);
+    assert.equal(cloned.fidelity, 'tier1', `${preset.id}: expected tier1 fidelity`);
+    assert.ok(cloned.ir.derivs.vlmPanels >= 40, `${preset.id}: expected full 3D VLM lattice`);
+    assert.ok(Number.isFinite(cloned.overall), `${preset.id}: overall must be finite`);
+    assert.ok(cloned.boundsByView.studio && cloned.boundsByView.matrix, `${preset.id}: expected studio & matrix bounds`);
+
+    // Authentic FBW instability preserved under 3D VLM
+    assert.equal(
+      cloned.eigen.fbwUnstable,
+      fbwIds.has(preset.id),
+      `${preset.id}: unexpected FBW stability state (SM=${cloned.ir.derivs.staticMarginPct.toFixed(1)}%, CnB=${cloned.ir.derivs.cnBeta.toFixed(3)})`,
+    );
+  }
+
+  // Tier-1 attached Wind Tunnel bounds must tighten relative to Fast Preview, and honestly widen at deep stall
+  const nakSpec = specFromPreset(getPreset('nakamura_lock'));
+  const fastRes = evaluateAll(nakSpec, 7.0, 7.0);
+  const tier1Attached = evaluateTier1(nakSpec, 7.0, 7.0);
+  const tier1Stall = evaluateTier1(nakSpec, 7.0, 24.0);
+
+  assert.ok(
+    tier1Attached.boundsByView.studio.rangeE < fastRes.boundsByView.studio.rangeE,
+    `Tier-1 attached bounds (${tier1Attached.boundsByView.studio.rangeE}%) should tighten vs Fast Preview (${fastRes.boundsByView.studio.rangeE}%)`,
+  );
+  assert.ok(
+    tier1Stall.boundsByView.studio.rangeE > tier1Attached.boundsByView.studio.rangeE + 10,
+    `Deep stall (24 deg) must widen bounds honestly (${tier1Stall.boundsByView.studio.rangeE}% vs ${tier1Attached.boundsByView.studio.rangeE}%)`,
+  );
+  assert.equal(tier1Stall.boundsByView.studio.tier, 'low');
+
+  // Flight Coach serializable fix repairs cracked balsa design cleanly
+  const crackedSpec = specFromPreset(getPreset('balsa_glider'));
+  const crackedRes = evaluateTier1(crackedSpec, 18.0, 14.0);
+  const crackFix = crackedRes.coach.find((c) => c.fix && c.fix.id === 'switch_heavy120');
+  assert.ok(crackFix, 'Expected brittle fracture coach fix');
+  applyCoachFix(crackedSpec, crackFix.fix.id);
+  assert.equal(crackedSpec.paper.material, 'heavy120');
 });
