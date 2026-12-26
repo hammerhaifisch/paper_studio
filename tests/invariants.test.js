@@ -9,6 +9,7 @@ import { computeAirfoilSliceGeometry } from '../src/slice2d.js';
 import { solveVlm3D } from '../src/vlm3d.js';
 import { solveViscousSection } from '../src/viscous2d.js';
 import { evaluateTier1 } from '../src/tier1.js';
+import { renderSimulationGuide } from '../src/guide.js';
 
 const MOCK_PALETTE = {
   primary: '#2563eb',
@@ -331,4 +332,12 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
   assert.ok(crackFix, 'Expected brittle fracture coach fix');
   applyCoachFix(crackedSpec, crackFix.fix.id);
   assert.equal(crackedSpec.paper.material, 'heavy120');
+});
+
+test('educational How Paper Studio Works guide renders heading, SVG illustrations, and further reading', () => {
+  const html = renderSimulationGuide();
+  assert.ok(html.includes('id="guide-title"'), 'Guide must include accessible dialog title');
+  assert.ok((html.match(/<svg\b/g) || []).length >= 4, 'Guide should include at least 4 inline SVG illustrations');
+  assert.ok(html.includes('Further Reading'), 'Guide should include further reading citations');
+  assert.ok(html.includes('method="dialog"'), 'Guide close control should use native form method="dialog"');
 });

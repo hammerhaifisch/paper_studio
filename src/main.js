@@ -31,6 +31,7 @@ import {
   StudioWebGL,
 } from './renderer3d.js?v=20261225-9';
 import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-9';
+import { renderSimulationGuide } from './guide.js?v=20261225-10';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -537,44 +538,44 @@ function renderOrigamiView() {
   const budgetNote = `${Math.round(rep.req_half_w_mm)} / ${Math.round(rep.avail_half_w_mm)} mm half-sheet (${rep.is_landscape ? 'Landscape' : 'Portrait'})`;
 
   box.innerHTML = `
-    <div class="space-y-3 h-full flex flex-col">
+    <div class="space-y-3 flex flex-col lg:h-[calc(100vh-84px)] min-h-0">
       ${issuesHtml}
-      <div class="grid grid-cols-1 lg:grid-cols-[290px_260px_minmax(0,1fr)] xl:grid-cols-[320px_285px_minmax(0,1fr)] gap-3 flex-1 items-start">
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2.5 lg:max-h-[calc(100vh-88px)] lg:overflow-y-auto">
-          <div class="flex items-center justify-between gap-2">
+      <div class="grid grid-cols-1 lg:grid-cols-[290px_260px_minmax(0,1fr)] xl:grid-cols-[320px_285px_minmax(0,1fr)] gap-3 flex-1 min-h-0 items-stretch">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-2.5 min-h-0 lg:h-full">
+          <div class="flex items-center justify-between gap-2 shrink-0">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Folding Steps</h3>
             <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable ? 'pass' : 'fail')}">${rep.is_foldable ? '✓ Foldable' : '✕ Unfoldable'}</span>
           </div>
-          ${rep.warnings.map((w) => `<div class="p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs">▲ ${escapeHtml(w)}</div>`).join('')}
-          <div class="space-y-2">${stepsHtml}</div>
+          ${rep.warnings.map((w) => `<div class="p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs shrink-0">▲ ${escapeHtml(w)}</div>`).join('')}
+          <div class="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">${stepsHtml}</div>
         </div>
 
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-3 min-h-0 lg:h-full">
+          <div class="flex items-center justify-between gap-2 shrink-0">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Master Crease Map</h3>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">${escapeHtml(rep.sheet_label)}</span>
+            <span class="text-xs font-mono text-[var(--muted-foreground)] text-right">${escapeHtml(rep.sheet_label)}</span>
           </div>
-          <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 grid place-items-center">
-            <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full max-w-[235px] h-auto">
+          <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 flex-1 min-h-0 grid place-items-center">
+            <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full max-w-[235px] max-h-full h-auto">
               <rect x="${pad}" y="${pad}" width="${dw}" height="${dh}" rx="2" fill="${pal.paperFront}" stroke="${pal.paperStroke}" stroke-width="1.5"/>
               <text x="${svgW / 2}" y="${pad - 7}" text-anchor="middle" fill="${pal.muted}" font-size="12" font-family="monospace">NOSE</text>
               <text x="${svgW / 2}" y="${svgH - 5}" text-anchor="middle" fill="${pal.muted}" font-size="12" font-family="monospace">TAIL</text>
               ${creaseLines}
             </svg>
           </div>
-          <div class="grid grid-cols-2 gap-1.5 text-xs text-[var(--muted-foreground)]">
+          <div class="grid grid-cols-2 gap-1.5 text-xs text-[var(--muted-foreground)] shrink-0">
             <span><strong style="color:${pal.primary}">---</strong> Valley</span>
             <span><strong style="color:${pal.fail}">-·-</strong> Mountain</span>
             <span><strong style="color:${pal.warn}">···</strong> Reverse</span>
             <span><strong style="color:${pal.pass}">—</strong> Lock</span>
           </div>
-          <div class="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--muted-foreground)]">
+          <div class="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--muted-foreground)] shrink-0">
             Sheet budget: ${escapeHtml(budgetNote)}
           </div>
         </div>
 
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
-          <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col gap-3.5 min-h-0 lg:h-full">
+          <div class="flex flex-wrap items-start justify-between gap-2 shrink-0">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border border-[var(--border)]">Step ${activeFoldStep} / ${rep.steps.length}</span>
@@ -589,19 +590,19 @@ function renderOrigamiView() {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-stretch gap-3 flex-1 min-h-0">
+            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center justify-center gap-2 h-full">
               <span class="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Before</span>
               ${beforeSvg}
             </div>
-            <div class="text-center font-mono text-xl text-[var(--muted-foreground)] select-none" aria-hidden="true">→</div>
-            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center gap-2">
+            <div class="grid place-items-center font-mono text-xl text-[var(--muted-foreground)] select-none" aria-hidden="true">→</div>
+            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center justify-center gap-2 h-full">
               <span class="text-xs font-mono font-semibold uppercase tracking-wider" style="color:${pal.pass}">${isFinalStep ? 'After (Final Match)' : 'After'}</span>
               ${afterSvg}
             </div>
           </div>
 
-          <div class="flex items-center gap-3 pt-1">
+          <div class="flex items-center gap-3 pt-1 shrink-0">
             <span class="text-xs font-mono text-[var(--muted-foreground)]">Step</span>
             <input id="fs-range" type="range" min="1" max="${rep.steps.length}" value="${activeFoldStep}" class="flex-1 min-w-[120px]" />
             <span class="text-xs font-mono text-[var(--muted-foreground)]">${activeFoldStep} / ${rep.steps.length}</span>
@@ -1114,10 +1115,35 @@ function init() {
     e.target.textContent = paused ? 'Resume' : 'Pause';
   });
 
-  const dlg = byId('bounds-dialog');
-  byId('bounds-btn').addEventListener('click', () => dlg.showModal());
-  byId('close-bounds').addEventListener('click', () => dlg.close());
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  const boundsDlg = byId('bounds-dialog');
+  byId('bounds-btn').addEventListener('click', () => boundsDlg.showModal());
+
+  const guideDlg = byId('guide-dialog');
+  let guideRendered = false;
+  byId('guide-btn').addEventListener('click', () => {
+    if (!guideRendered) {
+      guideDlg.innerHTML = renderSimulationGuide();
+      guideRendered = true;
+    }
+    guideDlg.showModal();
+    guideDlg.scrollTop = 0;
+  });
+
+  // Light-dismiss fallback for browsers without native <dialog closedby="any"> support (e.g. Safari)
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutside(e, dialog)) dialog.close();
+        pressedOutside = false;
+      });
+    }
+  }
 
   const resetCam = () => {
     orbit.theta = DEFAULT_STUDIO_ORBIT.theta;

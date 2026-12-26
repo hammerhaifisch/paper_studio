@@ -33,6 +33,7 @@ Live site: **[https://hammerhaifisch.com/](https://hammerhaifisch.com/)**
     ├── solver.worker.js# Background ES module Web Worker for non-blocking Tier-1 refinement
     ├── renderer3d.js   # WebGL2/WebGL1 + Canvas2D software painter, Lift/Stress isolines, airflow & force meshes
     ├── slice2d.js      # 3D HUD overlay (force tags, sculpt handles) and dedicated Side Airfoil Slice canvas
+    ├── guide.js        # Educational "How Paper Studio Works" modal guide with inline SVG diagrams
     └── main.js         # UI wiring, debounced worker lifecycle, state management, orbit controllers, render loop
 ```
 
