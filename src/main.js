@@ -3,7 +3,7 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-13';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-14';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261225-13';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261225-13';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-13';
+} from './config.js?v=20261225-14';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261225-14';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-14';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,9 +29,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261225-13';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-13';
-import { renderSimulationGuide } from './guide.js?v=20261225-13';
+} from './renderer3d.js?v=20261225-14';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-14';
+import { renderSimulationGuide } from './guide.js?v=20261225-14';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -639,7 +639,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261225-13', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261225-14', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {

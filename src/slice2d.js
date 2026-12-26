@@ -1,13 +1,13 @@
 /**
  * 2D canvas renderers for:
  * 1. The 3D Wind Tunnel HUD overlay (force tags, structural failure alert, semi-translucent sculpt handles).
- * 2. The dedicated full-width Side Airfoil Slice panel beneath the 3D Wind Tunnel.
+ * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-13';
-import { DEG } from './config.js?v=20261225-13';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261225-13';
-import { sampleWingSectionAtSpan } from './physics.js?v=20261225-13';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-14';
+import { DEG } from './config.js?v=20261225-14';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261225-14';
+import { sampleWingSectionAtSpan } from './physics.js?v=20261225-14';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -194,19 +194,20 @@ function sampleStreamlineByTime(sl, uTime) {
 
 /**
  * Compute (and memoize) the exact 2D Hess-Smith potential-flow solution and smooth adaptive RK4
- * streamlines mapped into canvas pixel coordinates for the Side Airfoil Slice panel.
+ * streamlines mapped into canvas pixel coordinates for the Airfoil panel.
  * Places the airfoil at its true longitudinal [xLe, xTe] position within the wing's overall
  * nose-to-tail span, so wing sweep and trailing-edge sawtooth zig-zags move and scale accurately.
  */
 export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct }) {
   const compact = w < 440;
-  const cy = h * 0.52;
+  const cy = h * 0.47;
   const sec = sampleWingSectionAtSpan(ir, slicePct / 100);
-  const zoneW = clamp(Math.min(w * (compact ? 0.62 : 0.58), h * (compact ? 2.3 : 2.55)), 150, 420);
+  const zoneW = clamp(Math.min(w * (compact ? 0.62 : 0.56), h * (compact ? 2.2 : 2.35)), 150, 390);
   const zoneLeft = w * 0.51 - 0.5 * zoneW;
   const zoneRight = zoneLeft + zoneW;
   const wingSpanX = Math.max(0.025, sec.wingSpanX || sec.chordM);
   const minLeX = sec.minLeX ?? sec.xLe;
+  const maxTeX = sec.maxTeX ?? sec.xTe;
   const lePx = zoneLeft + ((sec.xLe - minLeX) / wingSpanX) * zoneW;
   const tePx = zoneLeft + ((sec.xTe - minLeX) / wingSpanX) * zoneW;
   const chLen = clamp(tePx - lePx, compact ? 42 : 56, zoneW);
@@ -216,7 +217,6 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const cam = sec.camber;
   const elevR = sec.elevRad;
   const layersAt = slicePct < 24 ? Math.max(Math.round(sec.layers), Math.round(ir.mass.noseLayers)) : Math.max(1, Math.round(sec.layers));
-  const keelRatio = (spec.mode === 'origami' && slicePct <= 30) ? clamp(ir.geom.keelH / 0.032, 0, 1) * (1 - slicePct / 34) : 0;
   const stepU = clamp(ir.geom.effNoseRatio * 0.95, 0.20, 0.62);
 
   const xStartPx = compact ? 42 : 56;
@@ -270,16 +270,45 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     cy + lx * sinA + ly * cosA,
   ];
 
+  // Project the exact compiled 3D centerline ventral keel polygon at true longitudinal scale and pitch angle,
+  // clipped cleanly to the wing's longitudinal reference zone [minLeX, maxTeX] so long nose fuselages stay in-frame.
+  // Fade opacity cleanly as Span Cut moves off-centerline instead of squashing its height/angle.
+  const keelAlpha = (spec.mode === 'origami' && slicePct <= 26) ? clamp(1 - (slicePct - 5) / 22, 0.12, 1.0) : 0;
   let keelPts = null;
-  if (keelRatio > 0.08) {
-    const kDepthPx = keelRatio * (compact ? 15 : 22);
-    const kBase = clamp(2.4 + layersAt * 0.85, 2.8, 6.5) * (compact ? 0.85 : 1.0);
-    keelPts = [
-      rotPt(-chLen * 0.42, kBase * 0.6),
-      rotPt(chLen * 0.48, kBase * 0.6),
-      rotPt(chLen * 0.48, kBase * 0.6 + kDepthPx),
-      rotPt(-chLen * 0.22, kBase * 0.6 + kDepthPx * 0.35),
-    ];
+  if (keelAlpha > 0) {
+    const keelQuad = ir.quads.find((q) => q.role === 'keel' && q.side > 0 && q.te_out[2] < -0.001);
+    if (keelQuad) {
+      const pxPerM = chLen / Math.max(0.015, sec.chordM);
+      const xMidM = 0.5 * (sec.xLe + sec.xTe);
+      const kTopX0 = keelQuad.le_in[0], kTopX1 = keelQuad.te_in[0];
+      const kBotX0 = keelQuad.le_out[0], kBotX1 = keelQuad.te_out[0];
+      const zBotAt = (xM) => {
+        if (xM <= kTopX0) return keelQuad.le_in[2];
+        if (xM < kBotX0) {
+          const t = (xM - kTopX0) / Math.max(1e-6, kBotX0 - kTopX0);
+          return keelQuad.le_in[2] + t * (keelQuad.le_out[2] - keelQuad.le_in[2]);
+        }
+        const t = clamp((xM - kBotX0) / Math.max(1e-6, kBotX1 - kBotX0), 0, 1);
+        return keelQuad.le_out[2] + t * (keelQuad.te_out[2] - keelQuad.le_out[2]);
+      };
+      const xClip0 = Math.max(kTopX0, minLeX);
+      const xClip1 = Math.min(kTopX1, maxTeX);
+      if (xClip1 > xClip0 + 0.005) {
+        const mapXZ = (xM, zM) => rotPt((xM - xMidM) * pxPerM, -zM * pxPerM);
+        const raw = [
+          [xClip0, 0],
+          [xClip1, 0],
+          [xClip1, zBotAt(xClip1)],
+        ];
+        if (kBotX0 > xClip0 + 0.002 && kBotX0 < xClip1 - 0.002) {
+          raw.push([kBotX0, keelQuad.le_out[2]]);
+        }
+        if (xClip0 > kTopX0 + 0.002) {
+          raw.push([xClip0, zBotAt(xClip0)]);
+        }
+        keelPts = raw.map(([xM, zM]) => mapXZ(xM, zM));
+      }
+    }
   }
 
   const streamlines = solved.streamlines.map((sl) => ({
@@ -296,13 +325,13 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     compact, cx, cy, chLen, zoneLeft, zoneRight, lePx: cx - 0.5 * chLen, tePx: cx + 0.5 * chLen,
     chordMm: sec.chordM * 1000, chordRatio: sec.chordRatio,
     xLeMm: sec.xLe * 1000, xTeMm: sec.xTe * 1000,
-    aR, elevR, layersAt, keelRatio, stepU, segs,
+    aR, elevR, layersAt, keelAlpha, stepU, segs,
     upperPts, lowerPts, keelPts, rotPt, streamlines, flow: solved.flow,
   };
 }
 
 /**
- * Draw the dedicated wide Side Airfoil Cross-Section panel beneath the 3D Wind Tunnel.
+ * Draw the dedicated wide Airfoil cross-section panel beneath the 3D Wind Tunnel.
  */
 export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   wtSpeed,
@@ -320,7 +349,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   }
 
   const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct });
-  const { compact, cx, cy, chLen, zoneLeft, zoneRight, lePx, tePx, chordMm, layersAt, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
+  const { compact, cx, cy, chLen, zoneLeft, zoneRight, lePx, tePx, chordMm, layersAt, keelAlpha, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
 
   const teStr = `${ir.geom.elevDeg >= 0 ? '+' : ''}${ir.geom.elevDeg.toFixed(1)}°`;
   const cStr = `${Math.round(chordMm)} mm`;
@@ -429,16 +458,34 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     }
   }
 
-  // Ventral keel profile (when slice is near the centerline)
-  if (keelPts) {
+  // Exact 3D centerline ventral V-keel projection (true geometry, fades smoothly off-centerline)
+  if (keelPts && keelPts.length >= 3 && keelAlpha > 0) {
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(keelPts[0][0], keelPts[0][1]);
-    ctx.lineTo(keelPts[1][0], keelPts[1][1]);
-    ctx.lineTo(keelPts[2][0], keelPts[2][1]);
-    ctx.lineTo(keelPts[3][0], keelPts[3][1]);
+    keelPts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
     ctx.closePath();
-    ctx.fillStyle = pal.muted; ctx.globalAlpha = 0.24; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = pal.muted; ctx.lineWidth = 1.1; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = pal.muted;
+    ctx.globalAlpha = 0.22 * keelAlpha;
+    ctx.fill();
+    ctx.strokeStyle = pal.muted;
+    ctx.globalAlpha = 0.68 * keelAlpha;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Subtle label anchored near aft keel bottom edge
+    let sumX = 0, maxY = -Infinity;
+    for (const pt of keelPts) {
+      sumX += pt[0];
+      if (pt[1] > maxY) maxY = pt[1];
+    }
+    const kx = sumX / keelPts.length + 12;
+    const ky = Math.min(maxY + 10, barY - 6);
+    ctx.fillStyle = pal.muted;
+    ctx.globalAlpha = 0.72 * keelAlpha;
+    ctx.font = '600 9.5px monospace';
+    ctx.fillText('Keel', kx, ky);
+    ctx.restore();
   }
 
   // Filled multi-layer airfoil polygon (exact same boundary solved by the Hess-Smith panel method)

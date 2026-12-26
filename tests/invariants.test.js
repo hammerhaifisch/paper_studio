@@ -170,7 +170,7 @@ test('3D aircraft mesh is bilaterally symmetric across the centerline for all 14
   }
 });
 
-test('Side Airfoil Slice solves exact Hess-Smith 2D potential flow (V·n = 0, Kutta, smooth RK4, zero penetration)', () => {
+test('Airfoil panel solves exact Hess-Smith 2D potential flow (V·n = 0, Kutta, smooth RK4, zero penetration)', () => {
   for (const preset of PRESETS) {
     const baseSpec = specFromPreset(preset);
     for (const alphaDeg of [-6, 7, 18]) {
@@ -334,7 +334,7 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
   assert.equal(crackedSpec.paper.material, 'heavy120');
 });
 
-test('Side Airfoil Slice tracks exact B-2 sawtooth chord and trailing-edge zig-zag in longitudinal coordinates', () => {
+test('Airfoil panel tracks exact B-2 sawtooth chord and trailing-edge zig-zag in longitudinal coordinates', () => {
   const b2Spec = specFromPreset(getPreset('b2_spirit'));
   const { ir } = evaluateAll(b2Spec, 7.0, 7.0);
   const g05 = computeAirfoilSliceGeometry(740, 168, b2Spec, ir, { wtAlphaDeg: 7.0, slicePct: 5 });
@@ -349,6 +349,54 @@ test('Side Airfoil Slice tracks exact B-2 sawtooth chord and trailing-edge zig-z
   assert.ok(g36.tePx > g18.tePx + 20, 'TE should extend right onto mid-wing W-peak (18% -> 36%)');
   assert.ok(g36.tePx > g54.tePx + 20, 'TE should retract left into second W-notch (36% -> 54%)');
   assert.ok(g90.tePx > g54.tePx + 30, 'TE should sweep right along outer wing (54% -> 90%)');
+});
+
+test('Airfoil thickness matches folded paper vs carved balsa, and centerline keel projects cleanly in-frame', () => {
+  const maxThickRatio = (g) => {
+    let maxT = 0;
+    for (let i = 0; i < g.flow.upper.length; i++) {
+      const d = Math.hypot(g.flow.upper[i][0] - g.flow.lower[i][0], g.flow.upper[i][1] - g.flow.lower[i][1]);
+      if (d > maxT) maxT = d;
+    }
+    return maxT;
+  };
+
+  // Every origami preset stays slim (< 4.2% t/c) while carved 3D Sandbox balsa glider keeps a ~9% NACA airfoil
+  for (const preset of PRESETS) {
+    const spec = specFromPreset(preset);
+    const { ir } = evaluateAll(spec, 7.0, 7.0);
+    const g8 = computeAirfoilSliceGeometry(900, 175, spec, ir, { wtAlphaDeg: 7.0, slicePct: 8 });
+    const tc = maxThickRatio(g8);
+    if (preset.mode === 'sandbox') {
+      assert.ok(tc > 0.075 && tc < 0.115, `${preset.id} sandbox t/c=${(tc * 100).toFixed(2)}% should be ~9%`);
+      assert.equal(g8.keelPts, null, 'Sandbox balsa glider should not draw origami ventral keel');
+    } else {
+      assert.ok(tc > 0.012 && tc < 0.042, `${preset.id} origami t/c=${(tc * 100).toFixed(2)}% should stay realistic folded paper`);
+      if (g8.keelPts) {
+        const minX = Math.min(...g8.keelPts.map((pt) => pt[0]));
+        const maxX = Math.max(...g8.keelPts.map((pt) => pt[0]));
+        const maxY = Math.max(...g8.keelPts.map((pt) => pt[1]));
+        assert.ok(minX >= g8.zoneLeft - 12 && maxX <= g8.zoneRight + 12, `${preset.id} keel should stay inside wing zone`);
+        assert.ok(maxY < 163, `${preset.id} keel maxY=${maxY.toFixed(1)} should stay cleanly above NOSE-TAIL bar`);
+      }
+    }
+  }
+
+  // Exact pitch-alignment check on SR-71 (zero elevator reflex): keel top aligns with pitched chord, aft edge is perpendicular
+  const srSpec = specFromPreset(getPreset('sr71_blackbird'));
+  const { ir: srIr } = evaluateAll(srSpec, 7.0, 9.0);
+  const gSr = computeAirfoilSliceGeometry(900, 175, srSpec, srIr, { wtAlphaDeg: 9.0, slicePct: 8 });
+  assert.ok(gSr.keelPts && gSr.keelPts.length >= 4, 'SR-71 should project exact centerline keel near root');
+  const dxC = gSr.upperPts[gSr.segs][0] - gSr.upperPts[0][0];
+  const dyC = gSr.upperPts[gSr.segs][1] - gSr.upperPts[0][1];
+  const dxK = gSr.keelPts[1][0] - gSr.keelPts[0][0];
+  const dyK = gSr.keelPts[1][1] - gSr.keelPts[0][1];
+  const dxAft = gSr.keelPts[2][0] - gSr.keelPts[1][0];
+  const dyAft = gSr.keelPts[2][1] - gSr.keelPts[1][1];
+  const topAngDiffDeg = Math.abs(Math.atan2(dyK, dxK) - Math.atan2(dyC, dxC)) * (180 / Math.PI);
+  const aftDot = Math.abs((dxAft * dxC + dyAft * dyC) / (Math.hypot(dxAft, dyAft) * Math.hypot(dxC, dyC)));
+  assert.ok(topAngDiffDeg < 0.25, `Keel top should align with pitched wing chord (got ${topAngDiffDeg.toFixed(2)}°)`);
+  assert.ok(aftDot < 0.01, `Keel aft edge should be perpendicular to pitched chord (dot=${aftDot.toFixed(4)})`);
 });
 
 test('educational How Paper Studio Works guide renders heading, airfoil definition, SVG illustrations, further reading, and no em-dashes', () => {

@@ -114,8 +114,8 @@ export function renderSimulationGuide() {
             </defs>
             <rect x="0" y="0" width="760" height="210" rx="8" fill="url(#g-grid-2)"/>
 
-            <!-- Left panel: 2D Hess-Smith Slice -->
-            <text x="190" y="20" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace" font-weight="600">2D AIRFOIL SLICE (HESS-SMITH PANELS)</text>
+            <!-- Left panel: 2D Hess-Smith Airfoil -->
+            <text x="190" y="20" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace" font-weight="600">2D AIRFOIL (HESS-SMITH PANELS)</text>
             <!-- Incoming flow arrows -->
             <line x1="16" y1="84" x2="46" y2="84" stroke="var(--flow-accent)" stroke-width="1.4" marker-end="url(#g-arr-c)"/>
             <line x1="16" y1="112" x2="46" y2="112" stroke="var(--flow-accent)" stroke-width="1.4" marker-end="url(#g-arr-c)"/>
@@ -208,7 +208,7 @@ export function renderSimulationGuide() {
           </summary>
           <div class="mt-2.5 space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
             <p>
-              <strong>2D Side Airfoil Slice (Hess-Smith Panel Method):</strong> The airfoil contour is split into cosine-clustered panels with constant source strength <em>q<sub>j</sub></em> and global vortex density <em>γ</em>. Solving the linear system enforces zero normal flow (<strong>V · n = 0</strong>) at every panel midpoint plus the <strong>Kutta condition</strong> (<em>V<sub>t,upper</sub> + V<sub>t,lower</sub> = 0</em>) at the trailing edge. Streamlines are integrated with curvature-adaptive 4th-order Runge-Kutta (RK4), and local pressure comes from Bernoulli's equation:
+              <strong>2D Airfoil (Hess-Smith Panel Method):</strong> The airfoil contour is split into cosine-clustered panels with constant source strength <em>q<sub>j</sub></em> and global vortex density <em>γ</em>. Solving the linear system enforces zero normal flow (<strong>V · n = 0</strong>) at every panel midpoint plus the <strong>Kutta condition</strong> (<em>V<sub>t,upper</sub> + V<sub>t,lower</sub> = 0</em>) at the trailing edge. Streamlines are integrated with curvature-adaptive 4th-order Runge-Kutta (RK4), and local pressure comes from Bernoulli's equation:
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">C<sub>p</sub> = 1 − (V / V<sub>∞</sub>)²</code>.
             </p>
             <p>

@@ -11,8 +11,8 @@
  * six fast back-substitutions for canonical flow states (alpha=0, alpha=5 deg, beta=5 deg, p, q, r).
  */
 
-import { add3, clamp, cross3, dot3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-13';
-import { DEG } from './config.js?v=20261225-13';
+import { add3, clamp, cross3, dot3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-14';
+import { DEG } from './config.js?v=20261225-14';
 
 const INV_4PI = 1 / (4 * Math.PI);
 const INV_2PI = 1 / (2 * Math.PI);

@@ -11,7 +11,7 @@
  *   - Smooth adaptive RK4 streamlines colored and paced by local Bernoulli speed
  */
 
-import { clamp } from './math.js?v=20261225-13';
+import { clamp } from './math.js?v=20261225-14';
 
 const TWO_PI = 2 * Math.PI;
 const INV_2PI = 1 / TWO_PI;
@@ -74,7 +74,7 @@ function solveLinearSystem(A, b) {
  * and velocity gradients peak.
  */
 export function buildAirfoilPanels({
-  nHalf = 22,
+  nHalf = 26,
   alphaRad,
   camber,
   elevRad,
@@ -85,8 +85,9 @@ export function buildAirfoilPanels({
   const cosA = Math.cos(alphaRad);
   const sinA = Math.sin(alphaRad);
 
-  // Smooth aerodynamic thickness distribution (finite trailing-edge closure for clean Kutta condition)
-  const baseThick = isSandbox ? 0.052 : clamp(0.016 + layersAt * 0.0052, 0.018, 0.044);
+  // Realistic thickness distribution: ~10% NACA airfoil for carved 3D Sandbox wings,
+  // and slim 1.4% to 3.5% folded-paper multi-ply profile for Origami sheets.
+  const baseThick = isSandbox ? 0.050 : clamp(0.0055 + layersAt * 0.0017, 0.0072, 0.0175);
   const smoothStep = (x) => {
     const t = clamp(x, 0, 1);
     return t * t * (3 - 2 * t);
@@ -102,14 +103,14 @@ export function buildAirfoilPanels({
 
   const halfThickAt = (u) => {
     if (isSandbox) {
-      // NACA-like smooth thickness with small finite TE closure
-      return baseThick * (2.6 * Math.sqrt(Math.max(1e-5, u)) - 1.26 * u - 1.12 * u * u) * (1 - 0.12 * u);
+      // Smooth ~10% thick NACA-like carved airfoil with clean finite trailing-edge closure
+      return baseThick * (2.55 * Math.sqrt(Math.max(1e-5, u)) - 1.24 * u - 1.10 * u * u) * (1 - 0.12 * u);
     }
-    // Origami folded-paper multi-ply profile with realistic finite crease nose radius and smooth layer step
-    const leRound = Math.sqrt(clamp(u / 0.08, 0, 1));
-    const stepDrop = 1 - 0.50 * smoothStep((u - stepU + 0.05) / 0.12);
-    const teTaper = 1 - 0.65 * smoothStep((u - 0.90) / 0.10);
-    return Math.max(0.0028, baseThick * leRound * stepDrop * teTaper);
+    // Thin folded-paper profile: C-infinity leading-edge crease rounding, multi-ply nose-stack step drop, fine trailing edge
+    const leRound = Math.sqrt(u / (u + 0.015));
+    const stepDrop = layersAt > 1 ? (1 - 0.46 * smoothStep((u - stepU + 0.04) / 0.10)) : 1.0;
+    const teTaper = 1 - 0.68 * smoothStep((u - 0.90) / 0.10);
+    return Math.max(0.0016, baseThick * leRound * stepDrop * teTaper);
   };
 
   // Pitch nose (xLoc < 0) UP (+Y) and tail (xLoc > 0) DOWN (-Y) for positive alphaRad
@@ -326,7 +327,7 @@ export function solveHessSmith(panelGeom) {
  * Integrate a single streamline from (x0, y0) to xEnd using adaptive 4th-order Runge-Kutta (RK4).
  * Automatically refines step size near the airfoil boundary and high-curvature leading/trailing edges.
  */
-function traceStreamlineRK4(flow, x0, y0, xEnd, maxSteps = 320) {
+function traceStreamlineRK4(flow, x0, y0, xEnd, maxSteps = 480) {
   const pts = [];
   const speeds = [];
   const times = [];
@@ -350,11 +351,11 @@ function traceStreamlineRK4(flow, x0, y0, xEnd, maxSteps = 320) {
 
   for (let step = 0; step < maxSteps && x < xEnd; step++) {
     const dist = flow.distToAirfoil(x, y);
-    let h = clamp(0.010 + 0.14 * dist, 0.004, 0.060);
+    let h = clamp(0.008 + 0.14 * dist, 0.003, 0.060);
     let nx = x, ny = y;
 
-    // Curvature-adaptive RK4: halve step size whenever the flow turns sharply (e.g. near LE stagnation)
-    for (let refine = 0; refine < 6; refine++) {
+    // Curvature-adaptive RK4: halve step size whenever the flow turns sharply (e.g. thin-LE stagnation wrap)
+    for (let refine = 0; refine < 9; refine++) {
       const [k1x, k1y] = dirAt(x, y);
       const [k2x, k2y] = dirAt(x + 0.5 * h * k1x, y + 0.5 * h * k1y);
       const [k3x, k3y] = dirAt(x + 0.5 * h * k2x, y + 0.5 * h * k2y);
@@ -363,9 +364,14 @@ function traceStreamlineRK4(flow, x0, y0, xEnd, maxSteps = 320) {
       nx = x + (h / 6) * (k1x + 2 * k2x + 2 * k3x + k4x);
       ny = y + (h / 6) * (k1y + 2 * k2y + 2 * k3y + k4y);
 
-      const dotTurn = k1x * k4x + k1y * k4y;
+      const dotTurn = Math.min(
+        k1x * k2x + k1y * k2y,
+        k2x * k3x + k2y * k3y,
+        k3x * k4x + k3y * k4y,
+        k1x * k4x + k1y * k4y
+      );
       const hitBody = flow.isInsideAirfoil(nx, ny);
-      if ((!hitBody && dotTurn >= cosMaxTurn) || h <= 0.0012) break;
+      if ((!hitBody && dotTurn >= cosMaxTurn) || h <= 0.00025) break;
       h *= 0.5;
     }
 
@@ -400,11 +406,27 @@ function findStagnationSeedY(flow, xStart, xMid, yMid) {
   let lo = yMid - 0.65;
   let hi = yMid + 0.65;
 
+  const isUpperBranch = (px, py) => {
+    let bestIdx = 0;
+    let bestD2 = Infinity;
+    for (let j = 0; j < flow.panels.length; j++) {
+      const p = flow.panels[j];
+      const dx = px - p.mx;
+      const dy = py - p.my;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestIdx = j;
+      }
+    }
+    return flow.panels[bestIdx].isUpper || flow.vt[bestIdx] > 0;
+  };
+
   const passesAbove = (ySeed) => {
     let x = xStart, y = ySeed;
-    for (let s = 0; s < 140 && x < xMid; s++) {
+    for (let s = 0; s < 260 && x < xMid; s++) {
       const dist = flow.distToAirfoil(x, y);
-      const h = clamp(0.012 + 0.14 * dist, 0.010, 0.065);
+      const h = clamp(0.005 + 0.12 * dist, 0.002, 0.060);
       const [vx1, vy1] = flow.velocityAt(x, y);
       const sp1 = Math.max(1e-4, Math.hypot(vx1, vy1));
       const mx = x + 0.5 * h * (vx1 / sp1);
@@ -413,7 +435,7 @@ function findStagnationSeedY(flow, xStart, xMid, yMid) {
       const sp2 = Math.max(1e-4, Math.hypot(vx2, vy2));
       x += (vx2 / sp2) * h;
       y += (vy2 / sp2) * h;
-      if (flow.isInsideAirfoil(x, y)) return y >= yMid;
+      if (flow.isInsideAirfoil(x, y)) return isUpperBranch(x, y);
     }
     return y >= yMid;
   };
@@ -445,7 +467,7 @@ export function solveAirfoilFlowField(params) {
   } = params;
 
   const panelGeom = buildAirfoilPanels({
-    nHalf: 22,
+    nHalf: 26,
     alphaRad,
     camber,
     elevRad,
