@@ -4,9 +4,9 @@
  * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-14';
-import { DEG } from './config.js?v=20261225-14';
-import { sampleWingSectionAtSpan } from './physics.js?v=20261225-14';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261225-15';
+import { DEG } from './config.js?v=20261225-15';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261225-15';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -322,14 +322,12 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
   };
 
   for (const q of ir.quads) {
-    // Realistic multi-ply paper thickness (~1.6x physical stack for crease loft, clamped to avoid Z-fighting or oversized slabs)
-    const visualThick = clamp(ir.mass.thickM * q.layers * 1.6, 0.00055, 0.0026);
-    const halfT = 0.5 * visualThick;
-    const nc = q.faceted ? (q.role === 'wing' ? 5 : 1) : (q.role === 'wing' || q.role === 'nose_fold') ? 7 : 2;
+    const isCarved = Boolean(ir.isSandbox) && (q.role === 'wing' || q.role === 'tail');
+    const nc = isCarved ? (q.role === 'wing' ? 11 : 6) : q.faceted ? (q.role === 'wing' ? 5 : 1) : (q.role === 'wing' || q.role === 'nose_fold') ? 7 : 2;
     const ns = q.faceted ? (q.role === 'wing' ? 3 : 1) : q.role === 'wing' ? 5 : 1;
     const sideSign = q.side < 0 ? -1 : 1;
 
-    const evalSurf = (u, v, zOff) => {
+    const evalSurf = (u, v, sideMul) => {
       const le = [q.le_in[0] * (1 - v) + q.le_out[0] * v, q.le_in[1] * (1 - v) + q.le_out[1] * v, q.le_in[2] * (1 - v) + q.le_out[2] * v];
       const te = [q.te_in[0] * (1 - v) + q.te_out[0] * v, q.te_in[1] * (1 - v) + q.te_out[1] * v, q.te_in[2] * (1 - v) + q.te_out[2] * v];
       const chord = Math.max(0.01, norm3(sub3(te, le)));
@@ -338,10 +336,18 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
       const gz = le[2] + u * (te[2] - le[2]);
       // Multiply spanwise edge by sideSign so port (side=-1) and starboard (side=+1) normals mirror cleanly upward (+z)
       const nDir = unit3(cross3(sub3(te, le), sc3(sub3(q.le_out, q.le_in), sideSign)));
-      const dzCam = 4.0 * q.camber * chord * u * (1 - u);
-      const dzElev = u > 0.78 ? (u - 0.78) * chord * Math.sin(q.elevRad) : 0;
-      const off = dzCam + dzElev + zOff;
       const sf = (q.role === 'wing' || q.role === 'nose_fold') ? clamp(Math.abs(gy) / hs, 0, 1) : (q.role === 'winglet' ? 1.0 : 0.0);
+      const prof = evalSectionOffsetAndHalfThick(u, chord, {
+        role: q.role,
+        camber: q.camber,
+        elevRad: q.elevRad,
+        layers: q.layers,
+        thickM: ir.mass.thickM,
+        isSandbox: Boolean(ir.isSandbox),
+        keelH: ir.geom.keelH,
+        spanFrac: sf,
+      });
+      const off = prof.dzCenter + sideMul * prof.halfThickM;
       return toGL(gx + nDir[0] * off, gy + nDir[1] * off, gz + nDir[2] * off, sf);
     };
 
@@ -375,8 +381,8 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
       for (let is = 0; is < ns; is++) {
         const v0 = is / ns, v1 = (is + 1) / ns, vMid = 0.5 * (v0 + v1);
         const col = liftColorFor(uMid, vMid, false);
-        const t00 = evalSurf(u0, v0, halfT), t10 = evalSurf(u1, v0, halfT), t11 = evalSurf(u1, v1, halfT), t01 = evalSurf(u0, v1, halfT);
-        const b00 = evalSurf(u0, v0, -halfT), b10 = evalSurf(u1, v0, -halfT), b11 = evalSurf(u1, v1, -halfT), b01 = evalSurf(u0, v1, -halfT);
+        const t00 = evalSurf(u0, v0, 1), t10 = evalSurf(u1, v0, 1), t11 = evalSurf(u1, v1, 1), t01 = evalSurf(u0, v1, 1);
+        const b00 = evalSurf(u0, v0, -1), b10 = evalSurf(u1, v0, -1), b11 = evalSurf(u1, v1, -1), b01 = evalSurf(u0, v1, -1);
         pushQuad(tris, t00, t10, t11, t01, col);
         pushQuad(tris, b00, b01, b11, b10, [col[0] * 0.88, col[1] * 0.88, col[2] * 0.88, 1]);
 
@@ -404,12 +410,10 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
             if (hits.length >= 2) {
               const severe = lvl >= 0.85;
               const isoCol = severe ? [0.98, 0.12, 0.14, 0.98] : [0.96, 0.28, 0.16, 0.88];
-              const zLift = halfT * 1.32;
-              pushLine(lines, evalSurf(hits[0][0], hits[0][1], zLift), evalSurf(hits[1][0], hits[1][1], zLift), isoCol);
-              pushLine(lines, evalSurf(hits[0][0], hits[0][1], -zLift), evalSurf(hits[1][0], hits[1][1], -zLift), isoCol);
+              pushLine(lines, evalSurf(hits[0][0], hits[0][1], 1.28), evalSurf(hits[1][0], hits[1][1], 1.28), isoCol);
+              pushLine(lines, evalSurf(hits[0][0], hits[0][1], -1.28), evalSurf(hits[1][0], hits[1][1], -1.28), isoCol);
               if (severe) {
-                const zLift2 = halfT * 1.52;
-                pushLine(lines, evalSurf(hits[0][0], hits[0][1], zLift2), evalSurf(hits[1][0], hits[1][1], zLift2), [1.0, 0.08, 0.12, 0.92]);
+                pushLine(lines, evalSurf(hits[0][0], hits[0][1], 1.44), evalSurf(hits[1][0], hits[1][1], 1.44), [1.0, 0.08, 0.12, 0.92]);
               }
             }
           }
@@ -421,11 +425,11 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
     const cCol = [0.22, 0.27, 0.35, 0.65];
     for (let ic = 0; ic < nc; ic++) {
       const u0 = ic / nc, u1 = (ic + 1) / nc;
-      pushLine(lines, evalSurf(u0, 0, halfT * 1.15), evalSurf(u1, 0, halfT * 1.15), cCol);
-      pushLine(lines, evalSurf(u0, 1, halfT * 1.15), evalSurf(u1, 1, halfT * 1.15), cCol);
+      pushLine(lines, evalSurf(u0, 0, 1.12), evalSurf(u1, 0, 1.12), cCol);
+      pushLine(lines, evalSurf(u0, 1, 1.12), evalSurf(u1, 1, 1.12), cCol);
     }
-    pushLine(lines, evalSurf(0, 0, halfT * 1.15), evalSurf(0, 1, halfT * 1.15), cCol);
-    pushLine(lines, evalSurf(1, 0, halfT * 1.15), evalSurf(1, 1, halfT * 1.15), cCol);
+    pushLine(lines, evalSurf(0, 0, 1.12), evalSurf(0, 1, 1.12), cCol);
+    pushLine(lines, evalSurf(1, 0, 1.12), evalSurf(1, 1, 1.12), cCol);
   }
 
   // Jagged brittle fracture cracks along the overloaded root crease
@@ -700,60 +704,34 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     anchors = { cpBase: cgBase, liftTip: peakLiftTip, dragTip: centerDragTip, cgBase, wtTip };
   }
 
-  // Active spanwise cross-section cut outline on the 3D wing (exact multi-segment / sawtooth contour)
+  // Active spanwise cross-section cut outline on the 3D aircraft (shared SSOT with the 2D Airfoil panel)
   if (showSlice) {
     const sf = clamp(slicePct / 100, 0.05, 0.94);
-    const sec = sampleWingSectionAtSpan(ir, sf);
-    const yS = sec.yM;
-    const xLeS = sec.xLe;
-    const chordS = sec.chordM;
-    const zBaseS = sec.zBase;
+    const slice = sliceAirframeAtSpan(ir, sf, 22);
+    const yS = slice.yM;
     const sliceCol = [0.15, 0.56, 0.99, 0.98];
-    const layersAt = sf < 0.24 ? Math.max(sec.layers, ir.mass.noseLayers) : sec.layers;
-    const halfH = 0.5 * clamp(ir.mass.thickM * layersAt * 1.6, 0.00055, 0.0026) + 0.0009;
-    const stepU = clamp(g.effNoseRatio * 0.95, 0.20, 0.62);
+    const padZ = 0.00075;
 
-    // Check whether any dorsal nose_fold fairing covers this spanwise station so the cut hugs its top cleanly
-    const dorsalQuads = ir.quads.filter((q) => {
-      if (q.role !== 'nose_fold' || q.side <= 0) return false;
-      const yMin = Math.min(q.le_in[1], q.le_out[1]);
-      const yMax = Math.max(q.le_in[1], q.le_out[1]);
-      return yS >= yMin - 1e-4 && yS <= yMax + 1e-4;
-    });
-
-    let prevTop = null, prevBot = null;
-    for (let i = 0; i <= 16; i++) {
-      const u = i / 16;
-      const gx = xLeS + u * chordS;
-      const dzCam = 4.0 * sec.camber * chordS * u * (1 - u);
-      const dzElev = u > 0.78 ? (u - 0.78) * chordS * Math.sin(sec.elevRad) : 0;
-      const localHalf = halfH * (u < stepU ? 1.0 : 0.65);
-      let zTop = zBaseS + dzCam + dzElev + localHalf;
-      const zBot = zBaseS + dzCam + dzElev - localHalf;
-
-      for (const dq of dorsalQuads) {
-        const dy = dq.le_out[1] - dq.le_in[1];
-        const v = Math.abs(dy) > 1e-6 ? clamp((yS - dq.le_in[1]) / dy, 0, 1) : 0;
-        const dxLe = dq.le_in[0] + v * (dq.le_out[0] - dq.le_in[0]);
-        const dxTe = dq.te_in[0] + v * (dq.te_out[0] - dq.te_in[0]);
-        if (gx >= dxLe - 0.002 && gx <= dxTe + 0.002) {
-          const ud = clamp((gx - dxLe) / Math.max(1e-4, dxTe - dxLe), 0, 1);
-          const dzLe = dq.le_in[2] + v * (dq.le_out[2] - dq.le_in[2]);
-          const dzTe = dq.te_in[2] + v * (dq.te_out[2] - dq.te_in[2]);
-          const zDorsal = dzLe + ud * (dzTe - dzLe) + ir.tunnel.tipFlexM * sf * sf + 0.0022;
-          if (zDorsal > zTop) zTop = zDorsal;
+    const pushContourLoop = (upperXZ, lowerXZ) => {
+      let prevTop = null;
+      let prevBot = null;
+      const last = upperXZ.length - 1;
+      for (let i = 0; i <= last; i++) {
+        const pTop = [-(upperXZ[i][0] - cgx), upperXZ[i][1] + padZ - cgz, yS];
+        const pBot = [-(lowerXZ[i][0] - cgx), lowerXZ[i][1] - padZ - cgz, yS];
+        if (prevTop) {
+          pushLine(lines, prevTop, pTop, sliceCol);
+          pushLine(lines, prevBot, pBot, sliceCol);
         }
+        if (i === 0 || i === last) pushLine(lines, pTop, pBot, sliceCol);
+        prevTop = pTop;
+        prevBot = pBot;
       }
+    };
 
-      const pTop = [-(gx - cgx), zTop - cgz, yS];
-      const pBot = [-(gx - cgx), zBot - cgz, yS];
-      if (prevTop) {
-        pushLine(lines, prevTop, pTop, sliceCol);
-        pushLine(lines, prevBot, pBot, sliceCol);
-      }
-      if (i === 0 || i === 16) pushLine(lines, pTop, pBot, sliceCol);
-      prevTop = pTop;
-      prevBot = pBot;
+    pushContourLoop(slice.primary.upperXZ, slice.primary.lowerXZ);
+    for (const sec of slice.secondarySlices) {
+      pushContourLoop(sec.upperXZ, sec.lowerXZ);
     }
   }
 

@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-14';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-14';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-14';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-15';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-15';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-15';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -713,6 +713,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
   const izz = Math.max(6e-6, ixx + iyy);
 
   return {
+    isSandbox: spec.mode === 'sandbox',
     mat,
     quads,
     geom: { xLe0, xLe1, xLe2, xTe0, xTe1, xTe2, halfSpan, length, z1, z2, keelH, wingletH, cantR, wingCam, elevDeg, dihedDeg, sweepDeg, effNoseRatio, sawVal },
@@ -1313,5 +1314,457 @@ export function sampleWingSectionAtSpan(ir, spanFrac) {
     camber: chosen.camber,
     elevRad: chosen.elevRad,
     layers: chosen.layers,
+  };
+}
+
+function smoothStep01(x) {
+  const t = clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Single source of truth for local chordwise camber, trailing-edge reflex hinge,
+ * root-keel crease pinning, and section half-thickness shared by 3D mesh extrusion and 2D slicing.
+ */
+export function evalSectionOffsetAndHalfThick(u, chordM, {
+  role,
+  camber,
+  elevRad,
+  layers,
+  thickM,
+  isSandbox,
+  keelH,
+  spanFrac,
+}) {
+  // Single-sheet origami with a ventral V-keel has a straight centerline root fold (y = 0);
+  // trailing-edge reflex curls upward smoothly outboard of the root spine rather than tearing the keel.
+  const hasRootKeelPin = !isSandbox && role === 'wing' && keelH > 0.001;
+  const elevPin = hasRootKeelPin ? smoothStep01((spanFrac - 0.015) / 0.16) : 1.0;
+  const camPin = hasRootKeelPin ? (0.30 + 0.70 * smoothStep01((spanFrac - 0.015) / 0.14)) : 1.0;
+  const effElevRad = elevRad * elevPin;
+  const effCamber = camber * camPin;
+
+  const teBlend = smoothStep01((u - 0.72) / 0.10);
+  const teLift = u > 0.72 ? teBlend * (u - 0.75) * Math.sin(effElevRad) : 0;
+  const dzCenter = chordM * (4.0 * effCamber * u * (1 - u) + teLift);
+
+  let halfThickM;
+  if (isSandbox && (role === 'wing' || role === 'tail')) {
+    // Textbook NACA 4-digit thickness distribution (9% main wing, 6% horizontal tail)
+    const tc = role === 'tail' ? 0.060 : 0.090;
+    const shape =
+      0.2969 * Math.sqrt(Math.max(1e-5, u)) -
+      0.1260 * u -
+      0.3516 * u * u +
+      0.2843 * u * u * u -
+      0.1015 * u * u * u * u;
+    halfThickM = Math.max(0.00035, chordM * (tc / 0.20) * Math.max(0.004, shape));
+  } else {
+    const rawThick = clamp(thickM * layers * 1.5, 0.00055, 0.0025);
+    const leTaper = Math.sqrt(u / (u + 0.010));
+    const teTaper = 1 - 0.55 * smoothStep01((u - 0.92) / 0.08);
+    halfThickM = Math.max(0.00024, 0.5 * rawThick * leTaper * teTaper);
+  }
+
+  return { dzCenter, halfThickM, effElevRad, effCamber };
+}
+
+function sliceHorizontalQuadExact(ir, q, yTarget, sf) {
+  const yIn0 = q.le_in[1], yIn1 = q.te_in[1];
+  const yOut0 = q.le_out[1], yOut1 = q.te_out[1];
+  const roots = [0, 1];
+  if (Math.abs(yIn1 - yIn0) > 1e-8) {
+    const r = (yTarget - yIn0) / (yIn1 - yIn0);
+    if (r > 1e-6 && r < 1 - 1e-6) roots.push(r);
+  }
+  if (Math.abs(yOut1 - yOut0) > 1e-8) {
+    const r = (yTarget - yOut0) / (yOut1 - yOut0);
+    if (r > 1e-6 && r < 1 - 1e-6) roots.push(r);
+  }
+  roots.sort((a, b) => a - b);
+
+  const valid = [];
+  for (let i = 0; i < roots.length - 1; i++) {
+    const uMid = 0.5 * (roots[i] + roots[i + 1]);
+    const yi = (1 - uMid) * yIn0 + uMid * yIn1;
+    const yo = (1 - uMid) * yOut0 + uMid * yOut1;
+    if (yTarget >= Math.min(yi, yo) - 1e-6 && yTarget <= Math.max(yi, yo) + 1e-6) {
+      valid.push([roots[i], roots[i + 1]]);
+    }
+  }
+  if (!valid.length) return null;
+  const u0 = valid[0][0];
+  const u1 = valid[valid.length - 1][1];
+  if (u1 - u0 < 1e-4) return null;
+
+  const N = 48;
+  const samples = [];
+  const buckled = ir.tunnel.failureMode === 'buckled';
+  const dzFlex =
+    (q.role === 'wing' || q.role === 'nose_fold')
+      ? ir.tunnel.tipFlexM * sf * sf + (buckled && sf > 0.30 ? (sf - 0.30) * 0.042 * Math.sign(ir.tunnel.tipFlexM || 1) : 0)
+      : 0;
+
+  for (let k = 0; k <= N; k++) {
+    const u = u0 + (k / N) * (u1 - u0);
+    const yi = (1 - u) * yIn0 + u * yIn1;
+    const yo = (1 - u) * yOut0 + u * yOut1;
+    const v = Math.abs(yo - yi) > 1e-7 ? clamp((yTarget - yi) / (yo - yi), 0, 1) : 0;
+    const leX = q.le_in[0] * (1 - v) + q.le_out[0] * v;
+    const leY = q.le_in[1] * (1 - v) + q.le_out[1] * v;
+    const leZ = q.le_in[2] * (1 - v) + q.le_out[2] * v;
+    const teX = q.te_in[0] * (1 - v) + q.te_out[0] * v;
+    const teY = q.te_in[1] * (1 - v) + q.te_out[1] * v;
+    const teZ = q.te_in[2] * (1 - v) + q.te_out[2] * v;
+    const chord = Math.max(0.01, Math.hypot(teX - leX, teY - leY, teZ - leZ));
+    const gx = leX + u * (teX - leX);
+    const gzBase = leZ + u * (teZ - leZ) + dzFlex;
+    const prof = evalSectionOffsetAndHalfThick(u, chord, {
+      role: q.role,
+      camber: q.camber,
+      elevRad: q.elevRad,
+      layers: q.layers,
+      thickM: ir.mass.thickM,
+      isSandbox: Boolean(ir.isSandbox),
+      keelH: ir.geom.keelH,
+      spanFrac: sf,
+    });
+    samples.push({
+      x: gx,
+      zTop: gzBase + prof.dzCenter + prof.halfThickM,
+      zBot: gzBase + prof.dzCenter - prof.halfThickM,
+      layers: q.layers,
+      effElevRad: prof.effElevRad,
+      effCamber: prof.effCamber,
+    });
+  }
+
+  samples.sort((a, b) => a.x - b.x);
+  if (samples[samples.length - 1].x - samples[0].x < 0.004) return null;
+  return {
+    role: q.role,
+    xMin: samples[0].x,
+    xMax: samples[samples.length - 1].x,
+    samples,
+  };
+}
+
+function interpQuadSliceAtX(sl, x) {
+  const s = sl.samples;
+  if (x <= s[0].x) return s[0];
+  if (x >= s[s.length - 1].x) return s[s.length - 1];
+  let lo = 0;
+  let hi = s.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (s[mid].x <= x) lo = mid;
+    else hi = mid;
+  }
+  const t = (x - s[lo].x) / Math.max(1e-9, s[hi].x - s[lo].x);
+  return {
+    zTop: s[lo].zTop + t * (s[hi].zTop - s[lo].zTop),
+    zBot: s[lo].zBot + t * (s[hi].zBot - s[lo].zBot),
+    layers: s[lo].layers + t * (s[hi].layers - s[lo].layers),
+    effElevRad: s[lo].effElevRad + t * (s[hi].effElevRad - s[lo].effElevRad),
+    effCamber: s[lo].effCamber + t * (s[hi].effCamber - s[lo].effCamber),
+  };
+}
+
+/**
+ * Intersect the compiled 3D aircraft mesh with the vertical plane Y = spanFrac * halfSpan.
+ * Returns the exact merged primary wing/body cross-section (including dorsal nose_fold humps,
+ * stealth pyramid facets, payload bays, and engine nacelles), any tandem sliced canards or
+ * horizontal tails, and the complete untruncated centerline side-view body silhouette.
+ */
+export function sliceAirframeAtSpan(ir, spanFrac, nHalf = 26) {
+  const hs = Math.max(1e-4, ir.geom.halfSpan);
+  const sf = clamp(spanFrac, 0.02, 0.96);
+  const yCut = sf * hs;
+
+  // Full longitudinal & vertical aircraft bounds for 1:1 isotropic side-elevation projection
+  let xAircraftMin = Infinity;
+  let xAircraftMax = -Infinity;
+  const bodyVertsXZ = [];
+  for (const q of ir.quads) {
+    if (q.side < 0) continue;
+    for (const pt of [q.le_in, q.te_in, q.le_out, q.te_out]) {
+      if (pt[0] < xAircraftMin) xAircraftMin = pt[0];
+      if (pt[0] > xAircraftMax) xAircraftMax = pt[0];
+      bodyVertsXZ.push([pt[0], pt[2] + 0.005], [pt[0], pt[2] - 0.004]);
+    }
+  }
+  if (!Number.isFinite(xAircraftMin)) {
+    xAircraftMin = 0;
+    xAircraftMax = ir.mass.length;
+  }
+
+  const wingQuads = ir.quads.filter((q) => q.side > 0 && q.role === 'wing');
+  const minWingY = wingQuads.length
+    ? Math.min(...wingQuads.map((q) => Math.min(q.le_in[1], q.le_out[1], q.te_in[1], q.te_out[1])))
+    : 0;
+  const wingSlices = wingQuads
+    .map((q) => sliceHorizontalQuadExact(ir, q, Math.max(yCut, minWingY + 1e-5), sf))
+    .filter(Boolean);
+  const noseSlices = ir.quads
+    .filter((q) => q.side > 0 && q.role === 'nose_fold')
+    .map((q) => sliceHorizontalQuadExact(ir, q, yCut, sf))
+    .filter(Boolean);
+
+  const wX0 = Math.min(...wingSlices.map((s) => s.xMin));
+  const wX1 = Math.max(...wingSlices.map((s) => s.xMax));
+  const mergedInput = [...wingSlices, ...noseSlices];
+  const xLe = Math.min(...mergedInput.map((s) => s.xMin));
+  const xTe = Math.max(...mergedInput.map((s) => s.xMax));
+  const chordM = Math.max(0.015, xTe - xLe);
+
+  const evalWingAt = (x) => {
+    let top = -Infinity;
+    let bot = Infinity;
+    let layers = 1;
+    let effElevRad = 0;
+    let effCamber = 0;
+    let hit = false;
+    for (const ws of wingSlices) {
+      if (x >= ws.xMin - 1e-4 && x <= ws.xMax + 1e-4) {
+        const p = interpQuadSliceAtX(ws, clamp(x, ws.xMin, ws.xMax));
+        if (p.zTop > top) top = p.zTop;
+        if (p.zBot < bot) bot = p.zBot;
+        layers = Math.max(layers, p.layers);
+        effElevRad = p.effElevRad;
+        effCamber = p.effCamber;
+        hit = true;
+      }
+    }
+    if (!hit) {
+      const nearest = x < wX0 ? wingSlices[0] : wingSlices[wingSlices.length - 1];
+      return interpQuadSliceAtX(nearest, clamp(x, nearest.xMin, nearest.xMax));
+    }
+    return { zTop: top, zBot: bot, layers, effElevRad, effCamber };
+  };
+
+  const evalNoseAt = (x) => {
+    let top = -Infinity;
+    let bot = Infinity;
+    let layers = 0;
+    let hit = false;
+    for (const ns of noseSlices) {
+      if (x >= ns.xMin - 1e-4 && x <= ns.xMax + 1e-4) {
+        const p = interpQuadSliceAtX(ns, clamp(x, ns.xMin, ns.xMax));
+        if (p.zTop > top) top = p.zTop;
+        if (p.zBot < bot) bot = p.zBot;
+        layers = Math.max(layers, p.layers);
+        hit = true;
+      }
+    }
+    return hit ? { zTop: top, zBot: bot, layers } : null;
+  };
+
+  const wLe = evalWingAt(wX0);
+  const wTe = evalWingAt(wX1);
+  const nFront = evalNoseAt(xLe);
+  const nBack = evalNoseAt(xTe);
+  const zFrontBot = nFront ? nFront.zBot : wLe.zBot;
+  const zBackBot = nBack ? nBack.zBot : wTe.zBot;
+
+  const M = 128;
+  const rawUp = new Float64Array(M + 1);
+  const rawLo = new Float64Array(M + 1);
+  const seamXZ = [];
+  let maxLayersAt = 1;
+
+  for (let m = 0; m <= M; m++) {
+    const u = m / M;
+    const x = xLe + u * chordM;
+    const nPt = evalNoseAt(x);
+    if (x < wX0) {
+      const t = (x - xLe) / Math.max(1e-6, wX0 - xLe);
+      const belly = zFrontBot + t * (wLe.zBot - zFrontBot);
+      rawUp[m] = nPt ? nPt.zTop : wLe.zTop;
+      rawLo[m] = nPt ? Math.min(nPt.zBot, belly) : belly;
+      if (nPt) maxLayersAt = Math.max(maxLayersAt, nPt.layers);
+    } else if (x > wX1) {
+      const t = (x - wX1) / Math.max(1e-6, xTe - wX1);
+      const belly = wTe.zBot + t * (zBackBot - wTe.zBot);
+      rawUp[m] = nPt ? nPt.zTop : wTe.zTop;
+      rawLo[m] = nPt ? Math.min(nPt.zBot, belly) : belly;
+      if (nPt) maxLayersAt = Math.max(maxLayersAt, nPt.layers);
+    } else {
+      const wPt = evalWingAt(x);
+      rawUp[m] = nPt ? Math.max(wPt.zTop, nPt.zTop) : wPt.zTop;
+      rawLo[m] = wPt.zBot;
+      maxLayersAt = Math.max(maxLayersAt, wPt.layers + (nPt ? nPt.layers : 0));
+      if (nPt && nPt.zTop > wPt.zTop + 0.0005 && m % 3 === 0) {
+        seamXZ.push([x, wPt.zTop]);
+      }
+    }
+  }
+
+  // Gentle 3-pass crease bend rounding (~1.5% chord radius) preserves facet shapes while keeping Hess-Smith smooth
+  let smUp = Float64Array.from(rawUp);
+  let smLo = Float64Array.from(rawLo);
+  for (let pass = 0; pass < 3; pass++) {
+    const nextUp = Float64Array.from(smUp);
+    const nextLo = Float64Array.from(smLo);
+    for (let m = 1; m < M; m++) {
+      nextUp[m] = 0.25 * smUp[m - 1] + 0.5 * smUp[m] + 0.25 * smUp[m + 1];
+      nextLo[m] = 0.25 * smLo[m - 1] + 0.5 * smLo[m] + 0.25 * smLo[m + 1];
+    }
+    smUp = nextUp;
+    smLo = nextLo;
+  }
+
+  const zMidRef = 0.5 * (0.5 * (smUp[0] + smLo[0]) + 0.5 * (smUp[M] + smLo[M]));
+  const sampleGrid = (arr, u) => {
+    const f = clamp(u * M, 0, M);
+    const i0 = Math.min(M - 1, Math.floor(f));
+    const t = f - i0;
+    return arr[i0] * (1 - t) + arr[i0 + 1] * t;
+  };
+
+  const upperXZ = [];
+  const lowerXZ = [];
+  const upperNormY = new Float64Array(nHalf + 1);
+  const lowerNormY = new Float64Array(nHalf + 1);
+
+  for (let i = 0; i <= nHalf; i++) {
+    const u = 0.5 * (1 - Math.cos((Math.PI * i) / nHalf));
+    const x = xLe + u * chordM;
+    const upM = sampleGrid(smUp, u);
+    const loM = sampleGrid(smLo, u);
+    const midZ = 0.5 * (upM + loM);
+    const midY = (midZ - zMidRef) / chordM;
+    if (i === 0 || i === nHalf) {
+      upperNormY[i] = midY;
+      lowerNormY[i] = midY;
+      upperXZ.push([x, midZ]);
+      lowerXZ.push([x, midZ]);
+    } else {
+      const endTaper = smoothStep01(u / 0.03) * smoothStep01((1 - u) / 0.03);
+      const minHalfT = 0.0065 * Math.sqrt(u / (u + 0.015)) * (1 - 0.65 * smoothStep01((u - 0.90) / 0.10));
+      const halfNorm = Math.max(minHalfT, (0.5 * (upM - loM) / chordM) * (0.35 + 0.65 * endTaper));
+      upperNormY[i] = midY + halfNorm;
+      lowerNormY[i] = midY - halfNorm;
+      upperXZ.push([x, midZ + halfNorm * chordM]);
+      lowerXZ.push([x, midZ - halfNorm * chordM]);
+    }
+  }
+
+  // Tandem secondary lifting surfaces (forward canards, aft horizontal tails / strakes) sliced by Y = yCut
+  const secondarySlices = [];
+  for (const q of ir.quads) {
+    if (q.side <= 0 || (q.role !== 'canard' && q.role !== 'tail')) continue;
+    const sl = sliceHorizontalQuadExact(ir, q, yCut, sf);
+    if (!sl) continue;
+    // Keep tandem surfaces that sit ahead of, behind, or vertically displaced (e.g. elevated T-tail) from primary
+    const zAvgSec = 0.5 * (sl.samples[0].zTop + sl.samples[sl.samples.length - 1].zBot);
+    const overlapsX = sl.xMax > xLe + 0.003 && sl.xMin < xTe - 0.003;
+    if (overlapsX && Math.abs(zAvgSec - zMidRef) < 0.008) continue;
+
+    const secUpperXZ = [];
+    const secLowerXZ = [];
+    const nSec = 18;
+    const cSec = Math.max(0.01, sl.xMax - sl.xMin);
+    for (let i = 0; i <= nSec; i++) {
+      const u = 0.5 * (1 - Math.cos((Math.PI * i) / nSec));
+      const x = sl.xMin + u * cSec;
+      const p = interpQuadSliceAtX(sl, x);
+      const midZ = 0.5 * (p.zTop + p.zBot);
+      if (i === 0 || i === nSec) {
+        secUpperXZ.push([x, midZ]);
+        secLowerXZ.push([x, midZ]);
+      } else {
+        secUpperXZ.push([x, p.zTop]);
+        secLowerXZ.push([x, p.zBot]);
+      }
+    }
+    secondarySlices.push({
+      role: q.role,
+      xLe: sl.xMin,
+      xTe: sl.xMax,
+      upperXZ: secUpperXZ,
+      lowerXZ: secLowerXZ,
+    });
+  }
+
+  // Complete untruncated 3D centerline side-elevation silhouette (ventral keel / boom, dorsal body spine, vertical fin)
+  const centerlinePolys = [];
+  for (const q of ir.quads) {
+    if (q.side <= 0) continue;
+    if (q.role === 'keel' && q.te_out[2] < -0.001) {
+      centerlinePolys.push({
+        kind: ir.isSandbox ? 'fuselage_boom' : 'ventral_keel',
+        label: ir.isSandbox ? 'Boom' : (ir.geom.keelH >= 0.008 ? 'Keel' : ''),
+        ptsXZ: [
+          [q.le_in[0], q.le_in[2]],
+          [q.te_in[0], q.te_in[2]],
+          [q.te_out[0], q.te_out[2]],
+          [q.le_out[0], q.le_out[2]],
+        ],
+      });
+    } else if (
+      (q.role === 'winglet' || q.role === 'keel') &&
+      Math.abs(q.le_in[1]) < 0.002 &&
+      Math.abs(q.le_out[1]) < 0.002 &&
+      q.te_out[2] > 0.005
+    ) {
+      centerlinePolys.push({
+        kind: 'vertical_fin',
+        label: 'Fin',
+        ptsXZ: [
+          [q.le_in[0], q.le_in[2]],
+          [q.te_in[0], q.te_in[2]],
+          [q.te_out[0], q.te_out[2]],
+          [q.le_out[0], q.le_out[2]],
+        ],
+      });
+    }
+  }
+
+  const spineSegs = ir.quads
+    .filter((q) => q.side > 0 && q.role === 'nose_fold' && Math.abs(q.le_in[1]) < 0.0035 && Math.abs(q.te_in[1]) < 0.0035)
+    .map((q) => ({ x0: q.le_in[0], z0: q.le_in[2], x1: q.te_in[0], z1: q.te_in[2] }))
+    .sort((a, b) => a.x0 - b.x0);
+  if (spineSegs.length > 0) {
+    let maxSpineZ = 0;
+    const ridge = [];
+    for (const seg of spineSegs) {
+      maxSpineZ = Math.max(maxSpineZ, seg.z0, seg.z1);
+      if (!ridge.length || Math.hypot(seg.x0 - ridge[ridge.length - 1][0], seg.z0 - ridge[ridge.length - 1][1]) > 1e-4) {
+        ridge.push([seg.x0, seg.z0]);
+      }
+      ridge.push([seg.x1, seg.z1]);
+    }
+    if (maxSpineZ > 0.0022 && ridge.length >= 2) {
+      centerlinePolys.push({
+        kind: 'dorsal_body',
+        label: '',
+        ptsXZ: [[ridge[0][0], 0], ...ridge, [ridge[ridge.length - 1][0], 0]],
+      });
+    }
+  }
+
+  return {
+    sf,
+    yM: yCut,
+    xAircraftMin,
+    xAircraftMax,
+    aircraftLenM: Math.max(0.035, xAircraftMax - xAircraftMin),
+    bodyVertsXZ,
+    primary: {
+      xLe,
+      xTe,
+      chordM,
+      zMidRef,
+      upperXZ,
+      lowerXZ,
+      upperNormY,
+      lowerNormY,
+      seamXZ,
+      layersAt: Math.max(1, Math.round(maxLayersAt)),
+      effElevDeg: wTe.effElevRad / DEG,
+      effCamber: wTe.effCamber,
+    },
+    secondarySlices,
+    centerlinePolys,
   };
 }

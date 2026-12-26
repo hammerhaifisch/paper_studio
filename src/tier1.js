@@ -6,10 +6,10 @@
  * Shared directly by the background Web Worker (`solver.worker.js`) and Node unit tests.
  */
 
-import { DEG, NU } from './config.js?v=20261225-14';
-import { compileAirframe, evaluateAll } from './physics.js?v=20261225-14';
-import { solveVlm3D } from './vlm3d.js?v=20261225-14';
-import { solveViscousSection } from './viscous2d.js?v=20261225-14';
+import { DEG, NU } from './config.js?v=20261225-15';
+import { compileAirframe, evaluateAll } from './physics.js?v=20261225-15';
+import { solveVlm3D } from './vlm3d.js?v=20261225-15';
+import { solveViscousSection } from './viscous2d.js?v=20261225-15';
 
 /**
  * Execute the complete Tier-1 aerodynamics and 6-chamber flight bench evaluation.

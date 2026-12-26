@@ -4,10 +4,10 @@
  * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-14';
-import { DEG } from './config.js?v=20261225-14';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261225-14';
-import { sampleWingSectionAtSpan } from './physics.js?v=20261225-14';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261225-15';
+import { DEG } from './config.js?v=20261225-15';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261225-15';
+import { sliceAirframeAtSpan } from './physics.js?v=20261225-15';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -194,30 +194,78 @@ function sampleStreamlineByTime(sl, uTime) {
 
 /**
  * Compute (and memoize) the exact 2D Hess-Smith potential-flow solution and smooth adaptive RK4
- * streamlines mapped into canvas pixel coordinates for the Airfoil panel.
- * Places the airfoil at its true longitudinal [xLe, xTe] position within the wing's overall
- * nose-to-tail span, so wing sweep and trailing-edge sawtooth zig-zags move and scale accurately.
+ * streamlines around the true 3D plane intersection Y = slicePct * halfSpan.
+ * Projects the primary sliced wing/body contour, any tandem sliced canards or horizontal tails,
+ * and the complete centerline fuselage/keel/fin silhouette through one 1:1 isotropic rigid-body transform.
  */
 export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct }) {
-  const compact = w < 440;
-  const cy = h * 0.47;
-  const sec = sampleWingSectionAtSpan(ir, slicePct / 100);
-  const zoneW = clamp(Math.min(w * (compact ? 0.62 : 0.56), h * (compact ? 2.2 : 2.35)), 150, 390);
-  const zoneLeft = w * 0.51 - 0.5 * zoneW;
-  const zoneRight = zoneLeft + zoneW;
-  const wingSpanX = Math.max(0.025, sec.wingSpanX || sec.chordM);
-  const minLeX = sec.minLeX ?? sec.xLe;
-  const maxTeX = sec.maxTeX ?? sec.xTe;
-  const lePx = zoneLeft + ((sec.xLe - minLeX) / wingSpanX) * zoneW;
-  const tePx = zoneLeft + ((sec.xTe - minLeX) / wingSpanX) * zoneW;
-  const chLen = clamp(tePx - lePx, compact ? 42 : 56, zoneW);
-  const cx = clamp(0.5 * (lePx + tePx), zoneLeft + 0.5 * chLen, zoneRight - 0.5 * chLen);
+  const compact = w < 460;
+  const nHalf = 26;
+  const slice = sliceAirframeAtSpan(ir, slicePct / 100, nHalf);
+  const prim = slice.primary;
 
   const aR = clamp(wtAlphaDeg, -12, 28) * DEG;
-  const cam = sec.camber;
-  const elevR = sec.elevRad;
-  const layersAt = slicePct < 24 ? Math.max(Math.round(sec.layers), Math.round(ir.mass.noseLayers)) : Math.max(1, Math.round(sec.layers));
-  const stepU = clamp(ir.geom.effNoseRatio * 0.95, 0.20, 0.62);
+  const cosA = Math.cos(aR);
+  const sinA = Math.sin(aR);
+  const xPivM = 0.5 * (slice.xAircraftMin + slice.xAircraftMax);
+
+  // Evaluate pitched aircraft bounds across normal cruise [-4°, +10°] plus current alpha so scale
+  // stays steady across Span Cut and cruise alpha while preventing vertical clipping at high stall angles.
+  let xtMin = Infinity;
+  let xtMax = -Infinity;
+  let ztMin = Infinity;
+  let ztMax = -Infinity;
+  let zSpanEnvelope = 0.028;
+  for (const refA of [-4 * DEG, 10 * DEG, aR]) {
+    const c = Math.cos(refA);
+    const s = Math.sin(refA);
+    let zLo = Infinity;
+    let zHi = -Infinity;
+    for (const [bx, bz] of slice.bodyVertsXZ) {
+      const dx = bx - xPivM;
+      const zt = -dx * s + bz * c;
+      if (zt < zLo) zLo = zt;
+      if (zt > zHi) zHi = zt;
+      if (refA === aR) {
+        const xt = dx * c + bz * s;
+        if (xt < xtMin) xtMin = xt;
+        if (xt > xtMax) xtMax = xt;
+        if (zt < ztMin) ztMin = zt;
+        if (zt > ztMax) ztMax = zt;
+      }
+    }
+    zSpanEnvelope = Math.max(zSpanEnvelope, zHi - zLo);
+  }
+
+  const leftMargin = compact ? 52 : 76;
+  const rightMargin = compact ? 38 : 54;
+  const topPad = 12;
+  const barY = h - 10;
+  const botLimit = barY - 8;
+  const availW = Math.max(150, w - leftMargin - rightMargin);
+  const availH = Math.max(52, botLimit - topPad);
+  const xSpanEnvelope = Math.max(slice.aircraftLenM, xtMax - xtMin);
+
+  // Strict 1:1 isotropic metric scale (1 m horizontally === 1 m vertically; zero angle or thickness distortion)
+  const pxPerM = Math.min(availW / xSpanEnvelope, availH / zSpanEnvelope);
+  const pivPxX = leftMargin + 0.5 * availW - 0.5 * (xtMin + xtMax) * pxPerM;
+  const pivPxY = topPad + 0.5 * availH + 0.5 * (ztMin + ztMax) * pxPerM;
+
+  const bodyToCanvas = (xM, zM) => {
+    const dx = xM - xPivM;
+    const xt = dx * cosA + zM * sinA;
+    const zt = -dx * sinA + zM * cosA;
+    return [pivPxX + xt * pxPerM, pivPxY - zt * pxPerM];
+  };
+
+  const xSecMid = 0.5 * (prim.xLe + prim.xTe);
+  const [cx, cy] = bodyToCanvas(xSecMid, prim.zMidRef);
+  const chLen = Math.max(24, prim.chordM * pxPerM);
+
+  const zoneLeft = pivPxX + (slice.xAircraftMin - xPivM) * pxPerM;
+  const zoneRight = pivPxX + (slice.xAircraftMax - xPivM) * pxPerM;
+  const lePx = pivPxX + (prim.xLe - xPivM) * pxPerM;
+  const tePx = pivPxX + (prim.xTe - xPivM) * pxPerM;
 
   const xStartPx = compact ? 42 : 56;
   const xEndPx = w - 14;
@@ -225,18 +273,17 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const xEnd = (xEndPx - cx) / chLen;
   const rowStepChord = (compact ? 13 : 16) / chLen;
 
-  // Cache the panel linear solve + RK4 integration so animation frames cost ~0 ms when geometry/alpha are steady
+  // Compact profile signature across 7 chord stations so any 3D shape or span-cut change refreshes the solve
+  const profSig = [0, 4, 9, 13, 17, 22, 26]
+    .map((idx) => `${Math.round(prim.upperNormY[idx] * 2500)},${Math.round(prim.lowerNormY[idx] * 2500)}`)
+    .join(':');
   const key = [
     Math.round(w / 4),
     Math.round(h / 4),
-    Math.round(cx / 3),
+    Math.round(cx / 2),
     Math.round(chLen / 2),
-    spec.mode,
     Math.round(wtAlphaDeg * 20),
-    Math.round(cam * 2000),
-    Math.round(elevR * 1000),
-    layersAt,
-    Math.round(stepU * 100),
+    profSig,
   ].join('|');
 
   let solved;
@@ -244,12 +291,14 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     solved = cachedPanelResult;
   } else {
     solved = solveAirfoilFlowField({
+      nHalf,
       alphaRad: aR,
-      camber: cam,
-      elevRad: elevR,
-      isSandbox: spec.mode === 'sandbox',
-      layersAt,
-      stepU,
+      isSandbox: Boolean(ir.isSandbox),
+      layersAt: prim.layersAt,
+      customProfile: {
+        upperNormY: prim.upperNormY,
+        lowerNormY: prim.lowerNormY,
+      },
       xStart,
       xEnd,
       rowStepChord,
@@ -262,54 +311,30 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const upperPts = solved.flow.upper.map(toCanvas);
   const lowerPts = solved.flow.lower.map(toCanvas);
   const segs = upperPts.length - 1;
+  const seamPts = prim.seamXZ.map(([x, z]) => bodyToCanvas(x, z));
 
-  const cosA = Math.cos(aR);
-  const sinA = Math.sin(aR);
   const rotPt = (lx, ly) => [
     cx + lx * cosA - ly * sinA,
     cy + lx * sinA + ly * cosA,
   ];
 
-  // Project the exact compiled 3D centerline ventral keel polygon at true longitudinal scale and pitch angle,
-  // clipped cleanly to the wing's longitudinal reference zone [minLeX, maxTeX] so long nose fuselages stay in-frame.
-  // Fade opacity cleanly as Span Cut moves off-centerline instead of squashing its height/angle.
-  const keelAlpha = (spec.mode === 'origami' && slicePct <= 26) ? clamp(1 - (slicePct - 5) / 22, 0.12, 1.0) : 0;
-  let keelPts = null;
-  if (keelAlpha > 0) {
-    const keelQuad = ir.quads.find((q) => q.role === 'keel' && q.side > 0 && q.te_out[2] < -0.001);
-    if (keelQuad) {
-      const pxPerM = chLen / Math.max(0.015, sec.chordM);
-      const xMidM = 0.5 * (sec.xLe + sec.xTe);
-      const kTopX0 = keelQuad.le_in[0], kTopX1 = keelQuad.te_in[0];
-      const kBotX0 = keelQuad.le_out[0], kBotX1 = keelQuad.te_out[0];
-      const zBotAt = (xM) => {
-        if (xM <= kTopX0) return keelQuad.le_in[2];
-        if (xM < kBotX0) {
-          const t = (xM - kTopX0) / Math.max(1e-6, kBotX0 - kTopX0);
-          return keelQuad.le_in[2] + t * (keelQuad.le_out[2] - keelQuad.le_in[2]);
-        }
-        const t = clamp((xM - kBotX0) / Math.max(1e-6, kBotX1 - kBotX0), 0, 1);
-        return keelQuad.le_out[2] + t * (keelQuad.te_out[2] - keelQuad.le_out[2]);
-      };
-      const xClip0 = Math.max(kTopX0, minLeX);
-      const xClip1 = Math.min(kTopX1, maxTeX);
-      if (xClip1 > xClip0 + 0.005) {
-        const mapXZ = (xM, zM) => rotPt((xM - xMidM) * pxPerM, -zM * pxPerM);
-        const raw = [
-          [xClip0, 0],
-          [xClip1, 0],
-          [xClip1, zBotAt(xClip1)],
-        ];
-        if (kBotX0 > xClip0 + 0.002 && kBotX0 < xClip1 - 0.002) {
-          raw.push([kBotX0, keelQuad.le_out[2]]);
-        }
-        if (xClip0 > kTopX0 + 0.002) {
-          raw.push([xClip0, zBotAt(xClip0)]);
-        }
-        keelPts = raw.map(([xM, zM]) => mapXZ(xM, zM));
-      }
-    }
-  }
+  // True-scale centerline side-elevation polygons (ventral keel/boom, dorsal body spine, vertical fin)
+  const bodyAlpha = clamp(0.86 - (slicePct - 5) * 0.016, 0.24, 0.86);
+  const centerlinePolys = slice.centerlinePolys.map((poly) => ({
+    kind: poly.kind,
+    label: poly.label,
+    pts: poly.ptsXZ.map(([x, z]) => bodyToCanvas(x, z)),
+  }));
+  const ventralKeelPoly = centerlinePolys.find((p) => p.kind === 'ventral_keel') || null;
+  const keelPts = ventralKeelPoly ? ventralKeelPoly.pts : null;
+
+  // Tandem sliced secondary surfaces (forward canards, aft horizontal tails / strakes)
+  const secondaryPolys = slice.secondarySlices.map((sec) => ({
+    role: sec.role,
+    label: sec.role === 'canard' ? 'Canard' : (ir.isSandbox ? 'T-Tail' : 'Tail'),
+    upperPts: sec.upperXZ.map(([x, z]) => bodyToCanvas(x, z)),
+    lowerPts: sec.lowerXZ.map(([x, z]) => bodyToCanvas(x, z)),
+  }));
 
   const streamlines = solved.streamlines.map((sl) => ({
     isUpper: sl.isUpper,
@@ -322,11 +347,34 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   }));
 
   return {
-    compact, cx, cy, chLen, zoneLeft, zoneRight, lePx: cx - 0.5 * chLen, tePx: cx + 0.5 * chLen,
-    chordMm: sec.chordM * 1000, chordRatio: sec.chordRatio,
-    xLeMm: sec.xLe * 1000, xTeMm: sec.xTe * 1000,
-    aR, elevR, layersAt, keelAlpha, stepU, segs,
-    upperPts, lowerPts, keelPts, rotPt, streamlines, flow: solved.flow,
+    compact,
+    cx,
+    cy,
+    pivPxY,
+    pxPerM,
+    chLen,
+    zoneLeft,
+    zoneRight,
+    lePx,
+    tePx,
+    chordMm: prim.chordM * 1000,
+    xLeMm: prim.xLe * 1000,
+    xTeMm: prim.xTe * 1000,
+    aR,
+    effElevDeg: prim.effElevDeg,
+    layersAt: prim.layersAt,
+    bodyAlpha,
+    segs,
+    upperPts,
+    lowerPts,
+    seamPts,
+    centerlinePolys,
+    secondaryPolys,
+    keelPts,
+    rotPt,
+    bodyToCanvas,
+    streamlines,
+    flow: solved.flow,
   };
 }
 
@@ -349,9 +397,14 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   }
 
   const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct });
-  const { compact, cx, cy, chLen, zoneLeft, zoneRight, lePx, tePx, chordMm, layersAt, keelAlpha, stepU, segs, upperPts, lowerPts, keelPts, rotPt, streamlines, flow } = g2;
+  const {
+    compact, cx, cy, pivPxY, chLen, zoneLeft, zoneRight, lePx, tePx,
+    chordMm, effElevDeg, layersAt, bodyAlpha,
+    upperPts, lowerPts, seamPts, centerlinePolys, secondaryPolys,
+    rotPt, streamlines, flow,
+  } = g2;
 
-  const teStr = `${ir.geom.elevDeg >= 0 ? '+' : ''}${ir.geom.elevDeg.toFixed(1)}°`;
+  const teStr = `${effElevDeg >= 0 ? '+' : ''}${effElevDeg.toFixed(1)}°`;
   const cStr = `${Math.round(chordMm)} mm`;
   const metaTxt = w < 460
     ? `${slicePct}% · c ${cStr} · ${layersAt}× · α ${wtAlphaDeg.toFixed(0)}° · TE ${teStr}`
@@ -378,7 +431,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
   }
 
-  // Subtle longitudinal Nose-to-Tail footprint bar showing true LE/TE sweep & sawtooth position
+  // Full aircraft Nose-to-Tail longitudinal reference bar showing exact sliced section footprint
   const barY = h - 10;
   ctx.save();
   ctx.strokeStyle = pal.muted;
@@ -394,7 +447,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   ctx.stroke();
 
   ctx.strokeStyle = pal.primary;
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha = 0.88;
   ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -411,15 +464,16 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   ctx.fillText('TAIL', zoneRight + 6, barY + 3);
   ctx.restore();
 
-  // Horizontal incoming freestream arrows V∞ (airfoil pitches by alpha against horizontal flow)
-  const inX = 14;
-  const dyList = compact ? [-24, 0, 24] : [-32, 0, 32];
+  // Horizontal incoming freestream arrows V∞
+  const inX = 12;
+  const inMidY = clamp(pivPxY, 44, barY - 36);
+  const dyList = compact ? [-22, 0, 22] : [-30, 0, 30];
   for (const dy of dyList) {
-    drawArrow2D(ctx, inX, cy + dy, inX + (compact ? 22 : 34), cy + dy, pal.flowAccent, 1.4, 4.8);
+    drawArrow2D(ctx, inX, inMidY + dy, inX + (compact ? 20 : 30), inMidY + dy, pal.flowAccent, 1.4, 4.8);
   }
   ctx.fillStyle = pal.flowAccent;
   ctx.font = '600 12px monospace';
-  ctx.fillText('V∞', inX + 2, cy - (compact ? 32 : 42));
+  ctx.fillText('V∞', inX + 2, inMidY - (compact ? 30 : 39));
 
   // Smooth adaptive RK4 streamlines colored and paced by exact local Bernoulli speed V/V∞
   const numDarts = compact ? 3 : 4;
@@ -458,58 +512,103 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     }
   }
 
-  // Exact 3D centerline ventral V-keel projection (true geometry, fades smoothly off-centerline)
-  if (keelPts && keelPts.length >= 3 && keelAlpha > 0) {
+  // Ghosted true-scale 3D centerline body silhouette (ventral keel / boom, dorsal fuselage spine, vertical tail fin)
+  if (centerlinePolys.length > 0 && bodyAlpha > 0) {
     ctx.save();
-    ctx.beginPath();
-    keelPts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
-    ctx.closePath();
-    ctx.fillStyle = pal.muted;
-    ctx.globalAlpha = 0.22 * keelAlpha;
-    ctx.fill();
-    ctx.strokeStyle = pal.muted;
-    ctx.globalAlpha = 0.68 * keelAlpha;
-    ctx.lineWidth = 1.1;
-    ctx.setLineDash([4, 3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // Subtle label anchored near aft keel bottom edge
-    let sumX = 0, maxY = -Infinity;
-    for (const pt of keelPts) {
-      sumX += pt[0];
-      if (pt[1] > maxY) maxY = pt[1];
+    for (const poly of centerlinePolys) {
+      if (poly.pts.length < 3) continue;
+      ctx.beginPath();
+      poly.pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
+      ctx.closePath();
+      const fillScale = poly.kind === 'dorsal_body' ? 0.14 : 0.22;
+      const strokeScale = poly.kind === 'dorsal_body' ? 0.50 : 0.68;
+      ctx.fillStyle = pal.muted;
+      ctx.globalAlpha = fillScale * bodyAlpha;
+      ctx.fill();
+      ctx.strokeStyle = pal.muted;
+      ctx.globalAlpha = strokeScale * bodyAlpha;
+      ctx.lineWidth = 1.05;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (poly.label && bodyAlpha >= 0.28) {
+        let sumX = 0;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const pt of poly.pts) {
+          sumX += pt[0];
+          if (pt[1] < minY) minY = pt[1];
+          if (pt[1] > maxY) maxY = pt[1];
+        }
+        const lx = sumX / poly.pts.length + (poly.kind === 'vertical_fin' ? 6 : 10);
+        const ly = poly.kind === 'vertical_fin'
+          ? Math.max(14, minY + 10)
+          : Math.min(maxY + 9, barY - 6);
+        ctx.fillStyle = pal.muted;
+        ctx.globalAlpha = 0.72 * bodyAlpha;
+        ctx.font = '600 9.5px monospace';
+        ctx.fillText(poly.label, lx, ly);
+      }
     }
-    const kx = sumX / keelPts.length + 12;
-    const ky = Math.min(maxY + 10, barY - 6);
-    ctx.fillStyle = pal.muted;
-    ctx.globalAlpha = 0.72 * keelAlpha;
-    ctx.font = '600 9.5px monospace';
-    ctx.fillText('Keel', kx, ky);
     ctx.restore();
   }
 
-  // Filled multi-layer airfoil polygon (exact same boundary solved by the Hess-Smith panel method)
+  const rgb = ir.mat.rgb;
+  const matFill = ir.tunnel.failureMode === 'cracked'
+    ? 'rgba(220,38,38,0.32)'
+    : `rgb(${Math.round(rgb[0] * 242)}, ${Math.round(rgb[1] * 240)}, ${Math.round(rgb[2] * 234)})`;
+  const matStroke = ir.tunnel.failureMode === 'cracked' ? pal.fail : pal.fg;
+
+  // Solid sliced tandem secondary surfaces (forward canards, horizontal T-tails, aft strakes) when intersected
+  for (const sec of secondaryPolys) {
+    ctx.save();
+    ctx.beginPath();
+    sec.upperPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+    for (let i = sec.lowerPts.length - 1; i >= 0; i--) ctx.lineTo(sec.lowerPts[i][0], sec.lowerPts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = matFill;
+    ctx.globalAlpha = 0.92;
+    ctx.fill();
+    ctx.strokeStyle = matStroke;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    const secSpanPx = Math.hypot(
+      sec.upperPts[sec.upperPts.length - 1][0] - sec.upperPts[0][0],
+      sec.upperPts[sec.upperPts.length - 1][1] - sec.upperPts[0][1],
+    );
+    if (secSpanPx >= 24) {
+      ctx.fillStyle = pal.muted;
+      ctx.globalAlpha = 0.85;
+      ctx.font = '600 9.5px monospace';
+      ctx.fillText(sec.label, sec.upperPts[0][0], Math.max(12, sec.upperPts[0][1] - 5));
+    }
+    ctx.restore();
+  }
+
+  // Filled primary sliced wing/body cross-section (exact same boundary solved by the Hess-Smith panel method)
   ctx.beginPath();
   upperPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
   for (let i = lowerPts.length - 1; i >= 0; i--) ctx.lineTo(lowerPts[i][0], lowerPts[i][1]);
   ctx.closePath();
-  const rgb = ir.mat.rgb;
-  ctx.fillStyle = ir.tunnel.failureMode === 'cracked'
-    ? 'rgba(220,38,38,0.32)'
-    : `rgb(${Math.round(rgb[0] * 242)}, ${Math.round(rgb[1] * 240)}, ${Math.round(rgb[2] * 234)})`;
+  ctx.fillStyle = matFill;
   ctx.fill();
-  ctx.strokeStyle = ir.tunnel.failureMode === 'cracked' ? pal.fail : pal.fg;
+  ctx.strokeStyle = matStroke;
   ctx.lineWidth = 1.65;
   ctx.stroke();
 
-  const stepIdx = Math.max(2, Math.min(segs - 2, Math.round(stepU * segs)));
-  if (spec.mode === 'origami' && layersAt >= 2) {
+  // Interior wing-sheet seam line where dorsal nose_fold / stealth facets / nacelles sit atop the wing sheet
+  if (seamPts.length >= 2) {
+    ctx.save();
     ctx.beginPath();
-    for (let i = 1; i <= stepIdx; i++) {
-      const p = [0.5 * (upperPts[i][0] + lowerPts[i][0]), 0.5 * (upperPts[i][1] + lowerPts[i][1])];
-      if (i === 1) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-    }
-    ctx.strokeStyle = pal.muted; ctx.lineWidth = 1.05; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
+    seamPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+    ctx.strokeStyle = pal.muted;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([3, 2]);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Surface pressure arrows from exact Hess-Smith Cp = 1 - (Vt/V∞)^2 along upper panels + L' / D' vectors

@@ -11,7 +11,7 @@
  *   - Smooth adaptive RK4 streamlines colored and paced by local Bernoulli speed
  */
 
-import { clamp } from './math.js?v=20261225-14';
+import { clamp } from './math.js?v=20261225-15';
 
 const TWO_PI = 2 * Math.PI;
 const INV_2PI = 1 / TWO_PI;
@@ -76,18 +76,16 @@ function solveLinearSystem(A, b) {
 export function buildAirfoilPanels({
   nHalf = 26,
   alphaRad,
-  camber,
-  elevRad,
-  isSandbox,
-  layersAt,
-  stepU,
+  camber = 0,
+  elevRad = 0,
+  isSandbox = false,
+  layersAt = 2,
+  stepU = 0.35,
+  customProfile = null,
 }) {
   const cosA = Math.cos(alphaRad);
   const sinA = Math.sin(alphaRad);
 
-  // Realistic thickness distribution: ~10% NACA airfoil for carved 3D Sandbox wings,
-  // and slim 1.4% to 3.5% folded-paper multi-ply profile for Origami sheets.
-  const baseThick = isSandbox ? 0.050 : clamp(0.0055 + layersAt * 0.0017, 0.0072, 0.0175);
   const smoothStep = (x) => {
     const t = clamp(x, 0, 1);
     return t * t * (3 - 2 * t);
@@ -95,22 +93,9 @@ export function buildAirfoilPanels({
 
   const camberY = (u) => {
     const baseCam = 4.0 * camber * u * (1 - u);
-    // Smoothly blended trailing-edge reflex hinge starting near u = 0.72 so curvature stays smooth
-    const teBlend = smoothStep((u - 0.68) / 0.14);
-    const teLift = u > 0.68 ? teBlend * (u - 0.72) * Math.sin(elevRad) * 1.15 : 0;
+    const teBlend = smoothStep((u - 0.72) / 0.10);
+    const teLift = u > 0.72 ? teBlend * (u - 0.75) * Math.sin(elevRad) : 0;
     return baseCam + teLift;
-  };
-
-  const halfThickAt = (u) => {
-    if (isSandbox) {
-      // Smooth ~10% thick NACA-like carved airfoil with clean finite trailing-edge closure
-      return baseThick * (2.55 * Math.sqrt(Math.max(1e-5, u)) - 1.24 * u - 1.10 * u * u) * (1 - 0.12 * u);
-    }
-    // Thin folded-paper profile: C-infinity leading-edge crease rounding, multi-ply nose-stack step drop, fine trailing edge
-    const leRound = Math.sqrt(u / (u + 0.015));
-    const stepDrop = layersAt > 1 ? (1 - 0.46 * smoothStep((u - stepU + 0.04) / 0.10)) : 1.0;
-    const teTaper = 1 - 0.68 * smoothStep((u - 0.90) / 0.10);
-    return Math.max(0.0016, baseThick * leRound * stepDrop * teTaper);
   };
 
   // Pitch nose (xLoc < 0) UP (+Y) and tail (xLoc > 0) DOWN (-Y) for positive alphaRad
@@ -119,21 +104,48 @@ export function buildAirfoilPanels({
     -xLoc * sinA + yLoc * cosA,
   ];
 
-  // Cosine-clustered chord stations u in [0, 1]
-  const uList = [];
-  for (let i = 0; i <= nHalf; i++) {
-    uList.push(0.5 * (1 - Math.cos((Math.PI * i) / nHalf)));
-  }
+  const hasCustom =
+    customProfile &&
+    customProfile.upperNormY &&
+    customProfile.lowerNormY &&
+    customProfile.upperNormY.length === nHalf + 1;
 
   const upper = [];
   const lower = [];
   for (let i = 0; i <= nHalf; i++) {
-    const u = uList[i];
+    const u = 0.5 * (1 - Math.cos((Math.PI * i) / nHalf));
     const xLoc = u - 0.5;
+    if (hasCustom) {
+      upper.push(rot(xLoc, customProfile.upperNormY[i]));
+      lower.push(rot(xLoc, customProfile.lowerNormY[i]));
+      continue;
+    }
     const yc = camberY(u);
-    const ht = i === 0 || i === nHalf ? 0 : halfThickAt(u);
-    upper.push(rot(xLoc, yc + ht));
-    lower.push(rot(xLoc, yc - ht));
+    if (i === 0 || i === nHalf) {
+      upper.push(rot(xLoc, yc));
+      lower.push(rot(xLoc, yc));
+    } else if (isSandbox) {
+      // Textbook 9% NACA 4-digit thickness distribution matching 3D carved balsa wing
+      const shape =
+        0.2969 * Math.sqrt(Math.max(1e-5, u)) -
+        0.1260 * u -
+        0.3516 * u * u +
+        0.2843 * u * u * u -
+        0.1015 * u * u * u * u;
+      const ht = Math.max(0.002, (0.090 / 0.20) * Math.max(0.004, shape));
+      upper.push(rot(xLoc, yc + ht));
+      lower.push(rot(xLoc, yc - ht));
+    } else {
+      // Folded-paper sheet with one-sided dorsal nose-fold plies (not a symmetric top/bottom bulge)
+      const leRound = Math.sqrt(u / (u + 0.012));
+      const teTaper = 1 - 0.62 * smoothStep((u - 0.90) / 0.10);
+      const sheetHalf = Math.max(0.0018, 0.0068 * leRound * teTaper);
+      const dorsalPly = layersAt > 1
+        ? clamp((layersAt - 1) * 0.0016, 0, 0.012) * leRound * (1 - smoothStep((u - stepU + 0.04) / 0.10))
+        : 0;
+      upper.push(rot(xLoc, yc + sheetHalf + dorsalPly));
+      lower.push(rot(xLoc, yc - sheetHalf));
+    }
   }
 
   // Build closed clockwise node list: TE (nHalf) -> Lower -> LE (0) -> Upper -> TE (nHalf)
@@ -376,7 +388,7 @@ function traceStreamlineRK4(flow, x0, y0, xEnd, maxSteps = 480) {
     }
 
     if (flow.isInsideAirfoil(nx, ny)) break;
-    if (Math.abs(ny) > 1.8) break;
+    if (Math.abs(ny) > 3.6) break;
     if (nx <= x - 0.02) break;
 
     if (nx > xEnd) {
@@ -403,8 +415,8 @@ function traceStreamlineRK4(flow, x0, y0, xEnd, maxSteps = 480) {
  * streamlines seeded above Y_stag pass over the airfoil, below Y_stag pass under it.
  */
 function findStagnationSeedY(flow, xStart, xMid, yMid) {
-  let lo = yMid - 0.65;
-  let hi = yMid + 0.65;
+  let lo = yMid - 1.15;
+  let hi = yMid + 1.15;
 
   const isUpperBranch = (px, py) => {
     let bestIdx = 0;
@@ -424,7 +436,7 @@ function findStagnationSeedY(flow, xStart, xMid, yMid) {
 
   const passesAbove = (ySeed) => {
     let x = xStart, y = ySeed;
-    for (let s = 0; s < 260 && x < xMid; s++) {
+    for (let s = 0; s < 320 && x < xMid; s++) {
       const dist = flow.distToAirfoil(x, y);
       const h = clamp(0.005 + 0.12 * dist, 0.002, 0.060);
       const [vx1, vy1] = flow.velocityAt(x, y);
@@ -440,8 +452,8 @@ function findStagnationSeedY(flow, xStart, xMid, yMid) {
     return y >= yMid;
   };
 
-  // Bisect 12 times (<0.0005 chord precision)
-  for (let iter = 0; iter < 12; iter++) {
+  // Bisect 13 times (<0.0003 chord precision)
+  for (let iter = 0; iter < 13; iter++) {
     const mid = 0.5 * (lo + hi);
     if (passesAbove(mid)) hi = mid;
     else lo = mid;
@@ -455,25 +467,28 @@ function findStagnationSeedY(flow, xStart, xMid, yMid) {
  */
 export function solveAirfoilFlowField(params) {
   const {
+    nHalf = 26,
     alphaRad,
     camber,
     elevRad,
     isSandbox,
     layersAt,
     stepU,
+    customProfile = null,
     xStart,
     xEnd,
     rowStepChord,
   } = params;
 
   const panelGeom = buildAirfoilPanels({
-    nHalf: 26,
+    nHalf,
     alphaRad,
     camber,
     elevRad,
     isSandbox,
     layersAt,
     stepU,
+    customProfile,
   });
   const flow = solveHessSmith(panelGeom);
   const midIdx = Math.floor(flow.upper.length / 2);

@@ -351,7 +351,7 @@ test('Airfoil panel tracks exact B-2 sawtooth chord and trailing-edge zig-zag in
   assert.ok(g90.tePx > g54.tePx + 30, 'TE should sweep right along outer wing (54% -> 90%)');
 });
 
-test('Airfoil thickness matches folded paper vs carved balsa, and centerline keel projects cleanly in-frame', () => {
+test('Airfoil view matches exact 3D wing, dorsal body facets/nacelles, tandem tails, and 1:1 centerline silhouette', () => {
   const maxThickRatio = (g) => {
     let maxT = 0;
     for (let i = 0; i < g.flow.upper.length; i++) {
@@ -361,42 +361,69 @@ test('Airfoil thickness matches folded paper vs carved balsa, and centerline kee
     return maxT;
   };
 
-  // Every origami preset stays slim (< 4.2% t/c) while carved 3D Sandbox balsa glider keeps a ~9% NACA airfoil
+  // 1. Outboard wings (62% span, outside centerbody fairings/nacelles): slim folded paper (< 3.8%) vs ~9% carved NACA balsa
   for (const preset of PRESETS) {
     const spec = specFromPreset(preset);
     const { ir } = evaluateAll(spec, 7.0, 7.0);
-    const g8 = computeAirfoilSliceGeometry(900, 175, spec, ir, { wtAlphaDeg: 7.0, slicePct: 8 });
-    const tc = maxThickRatio(g8);
+    const gOut = computeAirfoilSliceGeometry(900, 175, spec, ir, { wtAlphaDeg: 7.0, slicePct: 62 });
+    const gIn = computeAirfoilSliceGeometry(900, 175, spec, ir, { wtAlphaDeg: 7.0, slicePct: 8 });
+    const tcOut = maxThickRatio(gOut);
+
     if (preset.mode === 'sandbox') {
-      assert.ok(tc > 0.075 && tc < 0.115, `${preset.id} sandbox t/c=${(tc * 100).toFixed(2)}% should be ~9%`);
-      assert.equal(g8.keelPts, null, 'Sandbox balsa glider should not draw origami ventral keel');
+      assert.ok(tcOut > 0.075 && tcOut < 0.115, `${preset.id} sandbox t/c=${(tcOut * 100).toFixed(2)}% should be ~9%`);
+      assert.equal(gIn.keelPts, null, 'Sandbox balsa glider should use fuselage_boom rather than origami ventral_keel');
+      assert.equal(Math.abs(gIn.effElevDeg) < 1e-6, true, 'Tailed balsa glider main wing should report 0 deg TE reflex');
+      assert.equal(gIn.secondaryPolys.some((s) => s.label === 'T-Tail'), true, 'Balsa glider at 8% span must slice elevated T-Tail');
+      assert.equal(gIn.centerlinePolys.some((p) => p.kind === 'fuselage_boom'), true, 'Balsa glider must project full fuselage boom');
+      assert.equal(gIn.centerlinePolys.some((p) => p.kind === 'vertical_fin'), true, 'Balsa glider must project dorsal vertical fin');
     } else {
-      assert.ok(tc > 0.012 && tc < 0.042, `${preset.id} origami t/c=${(tc * 100).toFixed(2)}% should stay realistic folded paper`);
-      if (g8.keelPts) {
-        const minX = Math.min(...g8.keelPts.map((pt) => pt[0]));
-        const maxX = Math.max(...g8.keelPts.map((pt) => pt[0]));
-        const maxY = Math.max(...g8.keelPts.map((pt) => pt[1]));
-        assert.ok(minX >= g8.zoneLeft - 12 && maxX <= g8.zoneRight + 12, `${preset.id} keel should stay inside wing zone`);
-        assert.ok(maxY < 163, `${preset.id} keel maxY=${maxY.toFixed(1)} should stay cleanly above NOSE-TAIL bar`);
+      assert.ok(tcOut > 0.011 && tcOut < 0.038, `${preset.id} outboard origami wing t/c=${(tcOut * 100).toFixed(2)}% should stay slim`);
+      for (const poly of gIn.centerlinePolys) {
+        const minY = Math.min(...poly.pts.map((pt) => pt[1]));
+        const maxY = Math.max(...poly.pts.map((pt) => pt[1]));
+        assert.ok(minY >= 6 && maxY < 164, `${preset.id} ${poly.kind} y=[${minY.toFixed(1)}, ${maxY.toFixed(1)}] must fit cleanly in frame`);
       }
     }
   }
 
-  // Exact pitch-alignment check on SR-71 (zero elevator reflex): keel top aligns with pitched chord, aft edge is perpendicular
+  // 2. 3D dorsal body shapes slice accurately into 2D: F-117 stealth pyramid, Shuttle payload bay, SR-71 J58 nacelle, X-29 tandem surfaces
+  const f117Spec = specFromPreset(getPreset('f117_nighthawk'));
+  const { ir: f117Ir } = evaluateAll(f117Spec, 7.0, 7.0);
+  const gF117In = computeAirfoilSliceGeometry(900, 175, f117Spec, f117Ir, { wtAlphaDeg: 7.0, slicePct: 8 });
+  const gF117Out = computeAirfoilSliceGeometry(900, 175, f117Spec, f117Ir, { wtAlphaDeg: 7.0, slicePct: 62 });
+  assert.ok(maxThickRatio(gF117In) > 0.055 && maxThickRatio(gF117Out) < 0.025, 'F-117 must slice tall dorsal stealth pyramid at 8% and thin wing at 62%');
+
+  const shSpec = specFromPreset(getPreset('space_shuttle'));
+  const { ir: shIr } = evaluateAll(shSpec, 7.0, 7.0);
+  const gShIn = computeAirfoilSliceGeometry(900, 175, shSpec, shIr, { wtAlphaDeg: 7.0, slicePct: 8 });
+  assert.ok(gShIn.xLeMm < 15 && maxThickRatio(gShIn) > 0.040, 'Space Shuttle at 8% must include blunt forward nose and dorsal payload bay');
+
   const srSpec = specFromPreset(getPreset('sr71_blackbird'));
   const { ir: srIr } = evaluateAll(srSpec, 7.0, 9.0);
-  const gSr = computeAirfoilSliceGeometry(900, 175, srSpec, srIr, { wtAlphaDeg: 9.0, slicePct: 8 });
-  assert.ok(gSr.keelPts && gSr.keelPts.length >= 4, 'SR-71 should project exact centerline keel near root');
-  const dxC = gSr.upperPts[gSr.segs][0] - gSr.upperPts[0][0];
-  const dyC = gSr.upperPts[gSr.segs][1] - gSr.upperPts[0][1];
-  const dxK = gSr.keelPts[1][0] - gSr.keelPts[0][0];
-  const dyK = gSr.keelPts[1][1] - gSr.keelPts[0][1];
-  const dxAft = gSr.keelPts[2][0] - gSr.keelPts[1][0];
-  const dyAft = gSr.keelPts[2][1] - gSr.keelPts[1][1];
-  const topAngDiffDeg = Math.abs(Math.atan2(dyK, dxK) - Math.atan2(dyC, dxC)) * (180 / Math.PI);
-  const aftDot = Math.abs((dxAft * dxC + dyAft * dyC) / (Math.hypot(dxAft, dyAft) * Math.hypot(dxC, dyC)));
-  assert.ok(topAngDiffDeg < 0.25, `Keel top should align with pitched wing chord (got ${topAngDiffDeg.toFixed(2)}°)`);
-  assert.ok(aftDot < 0.01, `Keel aft edge should be perpendicular to pitched chord (dot=${aftDot.toFixed(4)})`);
+  const gSr30 = computeAirfoilSliceGeometry(900, 175, srSpec, srIr, { wtAlphaDeg: 9.0, slicePct: 30 });
+  const gSr47 = computeAirfoilSliceGeometry(900, 175, srSpec, srIr, { wtAlphaDeg: 9.0, slicePct: 47 });
+  assert.ok(maxThickRatio(gSr47) > maxThickRatio(gSr30) + 0.020, 'SR-71 at 47% span must slice through the raised J58 engine nacelle');
+
+  const x29Spec = specFromPreset(getPreset('x29_forward'));
+  const { ir: x29Ir } = evaluateAll(x29Spec, 7.0, 7.0);
+  const gX29 = computeAirfoilSliceGeometry(900, 175, x29Spec, x29Ir, { wtAlphaDeg: 7.0, slicePct: 22 });
+  assert.equal(gX29.secondaryPolys.some((s) => s.role === 'canard'), true, 'X-29 at 22% span must slice forward canard');
+  assert.equal(gX29.secondaryPolys.some((s) => s.role === 'tail'), true, 'X-29 at 22% span must slice aft strake');
+
+  // 3. Exact rigid-body pitch alignment: ventral keel top follows pitched Z=0 axis and aft edge is strictly perpendicular
+  assert.ok(gSr30.keelPts && gSr30.keelPts.length === 4, 'SR-71 should project untruncated 4-corner centerline keel');
+  const pRef0 = gSr30.bodyToCanvas(0, 0);
+  const pRef1 = gSr30.bodyToCanvas(0.20, 0);
+  const dxAxis = pRef1[0] - pRef0[0];
+  const dyAxis = pRef1[1] - pRef0[1];
+  const dxK = gSr30.keelPts[1][0] - gSr30.keelPts[0][0];
+  const dyK = gSr30.keelPts[1][1] - gSr30.keelPts[0][1];
+  const dxAft = gSr30.keelPts[2][0] - gSr30.keelPts[1][0];
+  const dyAft = gSr30.keelPts[2][1] - gSr30.keelPts[1][1];
+  const topAngDiffDeg = Math.abs(Math.atan2(dyK, dxK) - Math.atan2(dyAxis, dxAxis)) * (180 / Math.PI);
+  const aftDot = Math.abs((dxAft * dxAxis + dyAft * dyAxis) / (Math.hypot(dxAft, dyAft) * Math.hypot(dxAxis, dyAxis)));
+  assert.ok(topAngDiffDeg < 1e-6, `Keel top must align exactly with pitched body X-axis (got ${topAngDiffDeg}°)`);
+  assert.ok(aftDot < 1e-6, `Keel aft edge must be perpendicular to pitched body X-axis (dot=${aftDot})`);
 });
 
 test('educational How Paper Studio Works guide renders heading, airfoil definition, SVG illustrations, further reading, and no em-dashes', () => {
