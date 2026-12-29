@@ -1,10 +1,11 @@
 /**
  * Origami foldability verifier, minimal-perturbation auto-fix solver, and
- * parametric SVG diagram generators (Master Crease Map + Before/After steps).
+ * simulated step diagram adapter (Master Crease Map + exact Before/After states).
  */
 
-import { clamp } from './math.js?v=20261225-16';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261225-16';
+import { clamp } from './math.js?v=20261229-01';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-01';
+import { renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-01';
 
 const LANDMARKS = Object.freeze([
   [0.25, '1/4 sheet'],
@@ -24,10 +25,26 @@ export function snapLandmark(val) {
 }
 
 /**
- * Verify geometric and physical foldability of an aircraft from a single uncut sheet
- * and deduce the ordered Yoshizawa-Randlett folding sequence and crease coordinates.
+ * Exact half-sheet width consumed by a single-sheet aircraft:
+ * - SR-71 mid-wing Z-pleat consumes 2 * winglet_height_mm per side (zero scissors).
+ * - F-117 / F-22 inboard V-tails are cut/folded from inside the wing deck (0 extra tip width).
+ * - All other families fold wingtip winglets from the outer wing edge (+winglet_height_mm).
  */
-export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, halfSpanMm) {
+function wingletWidthCostMm(p) {
+  if (p.family === 'sr71') return 2 * p.winglet_height_mm;
+  if (p.family === 'f117' || p.family === 'f22') return 0;
+  return p.winglet_height_mm;
+}
+
+function requiredHalfWidthMm(p, halfSpanMm) {
+  return p.keel_depth_mm + halfSpanMm + wingletWidthCostMm(p);
+}
+
+/**
+ * Verify geometric and physical foldability of an aircraft from a single sheet
+ * and run the exact polygon-layer simulator to produce ordered steps and crease map.
+ */
+export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, halfSpanMm, geomCtx = null) {
   const issues = [];
   const warnings = [];
   const sw = sheet.widthMm;
@@ -61,6 +78,9 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
       sheet_width_mm: sw,
       sheet_length_mm: sl,
       is_landscape: false,
+      tools_required: [],
+      discarded_area_pct: 0,
+      final_dims_mm: { spanMm: halfSpanMm * 2, lengthMm: 0 },
       warnings,
       issues,
       steps: [],
@@ -71,18 +91,20 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
   const p = spec.origami;
   const isLandscape = p.family === 'b2';
   const availHalfW = (isLandscape ? sl : sw) * 0.5;
-  const isInboardTail = p.family === 'f117' || p.family === 'f22' || p.family === 'sr71';
-  const tipFoldWidth = isInboardTail ? p.winglet_height_mm * ORIGAMI_LIMITS.inboardTailFactor : p.winglet_height_mm;
-  const requiredHalfW = p.keel_depth_mm + halfSpanMm + tipFoldWidth;
+  const tipFoldWidth = wingletWidthCostMm(p);
+  const requiredHalfW = requiredHalfWidthMm(p, halfSpanMm);
 
-  // Law 1: Sheet-Width Conservation (keel + flat half-span + winglet <= half sheet width)
+  // Law 1: Sheet-Width Conservation (keel + flat half-span + winglet/pleat <= half sheet width)
   if (requiredHalfW > availHalfW + ORIGAMI_LIMITS.widthToleranceMm) {
     const over = (requiredHalfW - availHalfW).toFixed(1);
+    const tipNote = p.family === 'sr71'
+      ? `2×Z-Pleat (${tipFoldWidth.toFixed(0)} mm)`
+      : `Fin/Winglet (${tipFoldWidth.toFixed(0)} mm)`;
     issues.push({
       id: 'width_overflow',
       title: 'Sheet-width conservation violated',
-      math: `Keel (${p.keel_depth_mm.toFixed(0)} mm) + Half-Span (${halfSpanMm.toFixed(0)} mm) + Fin/Winglet (${tipFoldWidth.toFixed(0)} mm) = ${requiredHalfW.toFixed(0)} mm > ${availHalfW.toFixed(0)} mm available (+${over} mm over).`,
-      fix: `Trim span, keel, or winglet height by ${over} mm total to fit inside one uncut ${sheet.id.toUpperCase()} sheet.`,
+      math: `Keel (${p.keel_depth_mm.toFixed(0)} mm) + Half-Span (${halfSpanMm.toFixed(0)} mm) + ${tipNote} = ${requiredHalfW.toFixed(0)} mm > ${availHalfW.toFixed(0)} mm available (+${over} mm over).`,
+      fix: `Trim span, keel, or winglet height by ${over} mm total to fit inside one ${sheet.id.toUpperCase()} sheet.`,
     });
   }
 
@@ -115,7 +137,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     issues.push({
       id: 'gauss_camber',
       title: 'Wing camber exceeds developable paper limit',
-      math: `|Camber| = ${Math.abs(p.camber_pct).toFixed(1)}% > ${ORIGAMI_LIMITS.maxCamberPct}% (uncut flat paper has K = 0 Gaussian curvature and buckles above ~${ORIGAMI_LIMITS.maxCamberPct}%).`,
+      math: `|Camber| = ${Math.abs(p.camber_pct).toFixed(1)}% > ${ORIGAMI_LIMITS.maxCamberPct}% (flat paper has K = 0 Gaussian curvature and buckles above ~${ORIGAMI_LIMITS.maxCamberPct}%).`,
       fix: `Reduce Wing Camber to ≤ ${ORIGAMI_LIMITS.autoFixCamberPct.toFixed(1)}% for smooth, tear-free wing curvature.`,
     });
   }
@@ -143,193 +165,17 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     });
   }
 
-  // Deduce exact step-by-step folding plan and normalized crease coordinates
-  const steps = [];
-  const creases = [];
-  steps.push({
-    step: 1,
-    kind: 'center',
-    title: 'Centerline Reference',
-    instruction: isLandscape
-      ? 'Orient sheet landscape; fold in half edge-to-edge, crease sharply, and unfold.'
-      : 'Fold sheet in half lengthwise edge-to-edge, crease sharply, and unfold.',
-    fold: 'valley',
-    landmark: '1/2 midline',
-  });
-  creases.push({ x1: 0.5, y1: 0, x2: 0.5, y2: 1, fold: 'valley', step: 1 });
-
-  const yN = clamp(effNose, 0.18, 0.72);
-  const edgeLenMm = isLandscape ? sw : sl;
-  const noseTitle = p.family === 'f117'
-    ? '67.5° Faceted Stealth Nose'
-    : p.family === 'b2'
-    ? '33° Flying-Wing Leading Edge'
-    : p.family === 'sr71'
-    ? 'Mach 3 Blended Chine Nose'
-    : p.family === 'shuttle'
-    ? 'Blunt Hypersonic Nose Fold'
-    : 'Primary Nose Folds';
-  steps.push({
-    step: 2,
-    kind: 'nose',
-    title: noseTitle,
-    instruction: `Fold both top corners to the centerline (${noseLandmark}, ${Math.round(yN * edgeLenMm)} mm down edge).`,
-    fold: 'valley',
-    landmark: noseLandmark,
-  });
-  creases.push(
-    { x1: 0.5, y1: 0, x2: 0, y2: yN, fold: 'valley', step: 2 },
-    { x1: 0.5, y1: 0, x2: 1, y2: yN, fold: 'valley', step: 2 },
-  );
-  let sn = 3;
-
-  if (p.nose_lock_layers > 0) {
-    const yL = clamp(yN * 0.80, 0.14, 0.56);
-    steps.push({
-      step: sn,
-      kind: 'lock',
-      title: 'Multi-Layer Nose Lock',
-      instruction: `Fold nose peak down with ${p.nose_lock_layers} lock layer(s) to build a ${totalNoseLayers}× weighted nose stack.`,
-      fold: 'lock',
-      landmark: `${totalNoseLayers}× stack (${stackMm.toFixed(1)} mm)`,
-    });
-    creases.push({ x1: 0.12, y1: yL, x2: 0.88, y2: yL, fold: 'lock', step: sn });
-    sn++;
-  }
-
-  if (p.sweep_deg > 50 || p.sweep_deg < 0 || ['f117', 'concorde', 'f22', 'sr71', 'typhoon', 'x29', 'shuttle'].includes(p.family)) {
-    const yW = Math.min(0.92, yN + 0.24);
-    const taperTitle = p.family === 'concorde'
-      ? 'Ogival Double-Delta Taper'
-      : p.family === 'shuttle'
-      ? '81°/45° Double-Delta Wing Fold'
-      : p.family === 'sr71'
-      ? '60° Chine Delta & Nacelle Pleats'
-      : p.family === 'x29'
-      ? 'Forward-Swept Wing Pleat'
-      : p.family === 'typhoon'
-      ? '53° Cropped Delta Wing Fold'
-      : p.family === 'f22'
-      ? '42° Clipped-Tip Wing Taper'
-      : 'Leading-Edge Sweep Taper';
-    steps.push({
-      step: sn,
-      kind: 'taper',
-      title: taperTitle,
-      instruction: p.sweep_deg < 0
-        ? `Pleat-fold the outer wing roots forward to set the ${Math.round(p.sweep_deg)}° forward sweep angle.`
-        : `Fold outer leading edges inward to set the exact ${Math.round(p.sweep_deg)}° sweep angle.`,
-      fold: 'valley',
-      landmark: `${Math.round(p.sweep_deg)}° sweep`,
-    });
-    creases.push(
-      { x1: 0.5, y1: 0.04, x2: 0, y2: yW, fold: 'valley', step: sn },
-      { x1: 0.5, y1: 0.04, x2: 1, y2: yW, fold: 'valley', step: sn },
-    );
-    sn++;
-  }
-
-  if (p.trailing_sawtooth > 0.20) {
-    const yS = 0.86 - 0.12 * p.trailing_sawtooth;
-    steps.push({
-      step: sn,
-      kind: 'sawtooth',
-      title: p.family === 'b2' ? 'Double-W Sawtooth Trailing Edge' : 'Stealth W-Chevron Trailing Notch',
-      instruction: p.family === 'b2'
-        ? 'Inside-reverse-fold the parallel ±33° double-W sawtooth trailing edge across both wings.'
-        : 'Inside-reverse-fold the aft W-chevron trailing notches into the stealth planform.',
-      fold: 'reverse',
-      landmark: `${Math.round(p.trailing_sawtooth * 100)}% notch`,
-    });
-    creases.push(
-      { x1: 0.18, y1: 1, x2: 0.34, y2: yS, fold: 'reverse', step: sn },
-      { x1: 0.34, y1: yS, x2: 0.5, y2: 0.96, fold: 'reverse', step: sn },
-      { x1: 0.5, y1: 0.96, x2: 0.66, y2: yS, fold: 'reverse', step: sn },
-      { x1: 0.66, y1: yS, x2: 0.82, y2: 1, fold: 'reverse', step: sn },
-    );
-    sn++;
-  }
-
-  if (p.canard_ratio > 0.04) {
-    steps.push({
-      step: sn,
-      kind: 'canard',
-      title: 'Forward Canard Foreplanes',
-      instruction: 'Reverse-fold small symmetric canard tabs out from the forward nose flanks.',
-      fold: 'reverse',
-      landmark: 'forward foreplane',
-    });
-    creases.push(
-      { x1: 0.34, y1: 0.10, x2: 0.22, y2: 0.24, fold: 'reverse', step: sn },
-      { x1: 0.66, y1: 0.10, x2: 0.78, y2: 0.24, fold: 'reverse', step: sn },
-    );
-    sn++;
-  }
-
-  const sheetSpanMm = isLandscape ? sl : sw;
-  const kf = clamp(p.keel_depth_mm / sheetSpanMm, 0, 0.22);
-  steps.push({
-    step: sn,
-    kind: 'wings',
-    title: p.keel_depth_mm > 1 ? 'V-Keel & Main Wings' : 'Tailless Flying-Wing Spine',
-    instruction: p.keel_depth_mm > 1
-      ? `Mountain-fold center spine; fold wings down with ${Math.round(p.keel_depth_mm)} mm V-keel, ${Math.round(halfSpanMm * 2)} mm span & ${p.dihedral_deg}° dihedral.`
-      : `Flatten center spine (0 mm keel) and open ${Math.round(halfSpanMm * 2)} mm span flying wings.`,
-    fold: 'mountain',
-    landmark: p.keel_depth_mm > 1 ? `${Math.round(p.keel_depth_mm)} mm keel` : '0 mm flat spine',
-  });
-  if (p.keel_depth_mm > 1) {
-    creases.push(
-      { x1: 0.5 - kf, y1: 0.08, x2: 0.5 - kf, y2: 1, fold: 'mountain', step: sn },
-      { x1: 0.5 + kf, y1: 0.08, x2: 0.5 + kf, y2: 1, fold: 'mountain', step: sn },
-    );
-  }
-  sn++;
-
-  if (p.winglet_height_mm > 2) {
-    const wf = clamp(p.winglet_height_mm / sheetSpanMm, 0.03, 0.18);
-    const tailTitle = p.family === 'f117'
-      ? 'Butterfly Canted V-Tail'
-      : p.family === 'f22'
-      ? 'Twin 27.5° Canted Tails & Stabilators'
-      : p.family === 'sr71'
-      ? 'Twin Inward-Canted Nacelle Rudders'
-      : 'Wingtip Stabilizers';
-    steps.push({
-      step: sn,
-      kind: 'winglets',
-      title: tailTitle,
-      instruction: `Fold vertical stabilizers up ${Math.round(p.winglet_height_mm)} mm at ${Math.round(p.winglet_cant_deg)}° ${p.winglet_cant_deg < 0 ? 'inward' : 'outward'} cant.`,
-      fold: 'valley',
-      landmark: `${Math.round(p.winglet_height_mm)} mm @ ${Math.round(p.winglet_cant_deg)}°`,
-    });
-    creases.push(
-      { x1: wf, y1: 0.45, x2: wf, y2: 1, fold: 'valley', step: sn },
-      { x1: 1 - wf, y1: 0.45, x2: 1 - wf, y2: 1, fold: 'valley', step: sn },
-    );
-    sn++;
-  }
-
-  if (Math.abs(p.elevator_deg) > 0.4 || Math.abs(p.camber_pct) > 0.5) {
-    steps.push({
-      step: sn,
-      kind: 'trim',
-      title: 'Camber & Trailing-Edge Reflex',
-      instruction: `Curve airfoil to ${p.camber_pct.toFixed(1)}% camber and curl trailing edges ${p.elevator_deg >= 0 ? 'upward (reflex)' : 'downward (flap)'} by ${Math.abs(p.elevator_deg).toFixed(1)}°.`,
-      fold: 'valley',
-      landmark: `${p.elevator_deg >= 0 ? '+' : ''}${p.elevator_deg.toFixed(1)}° TE`,
-    });
-  }
+  const sim = simulateOrigamiBlueprint(spec, sheet, geomCtx);
 
   if (p.family === 'f117' || p.family === 'b2' || p.family === 'x29') {
-    warnings.push('Authentic FBW jet: unaugmented flight exhibits pitch/yaw divergence while remaining foldable from one sheet.');
+    warnings.push('Unaugmented FBW jet: real flight exhibits pitch/yaw divergence while the paper planform matches the simulation.');
   }
 
   return {
     is_origami_mode: true,
     is_foldable: issues.length === 0,
-    difficulty: issues.length > 0 ? 'Unfoldable' : steps.length <= 5 ? 'Easy' : steps.length <= 7 ? 'Medium' : 'Precision',
-    fold_count: steps.length,
+    difficulty: issues.length > 0 ? 'Unfoldable' : sim.steps.length <= 7 ? 'Easy' : sim.steps.length <= 10 ? 'Medium' : 'Precision',
+    fold_count: sim.steps.length,
     min_margin_mm: Math.max(0, availHalfW - requiredHalfW),
     avail_half_w_mm: availHalfW,
     req_half_w_mm: requiredHalfW,
@@ -337,10 +183,13 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     sheet_width_mm: sw,
     sheet_length_mm: sl,
     is_landscape: isLandscape,
+    tools_required: sim.toolsRequired,
+    discarded_area_pct: sim.discardedAreaPct,
+    final_dims_mm: sim.finalDimsMm,
     warnings,
     issues,
-    steps,
-    creases,
+    steps: sim.steps,
+    creases: sim.creases,
   };
 }
 
@@ -352,7 +201,7 @@ export function autoFixOrigami(spec) {
   const sheet = getSheet(spec.paper.sheet);
   const ob = PARAM_BOUNDS.origami;
 
-  // 1. Project 3D Sandbox into the closest single-sheet Origami design
+  // 1. Project multi-part airframe into the closest single-sheet Origami design
   if (spec.mode !== 'origami') {
     const sb = spec.sandbox;
     spec.mode = 'origami';
@@ -400,25 +249,24 @@ export function autoFixOrigami(spec) {
     p.nose_fold_ratio = clamp(ORIGAMI_LIMITS.autoFixNoseSawSum - 0.26 * p.trailing_sawtooth, ob.nose_fold_ratio[0], 0.65);
   }
 
-  // 7. Project onto the sheet-width conservation half-space with minimal planform change
+  // 7. Project onto the exact sheet-width conservation half-space with minimal planform change
   const isLandscape = p.family === 'b2';
   const availHalfW = (isLandscape ? sheet.lengthMm : sheet.widthMm) * 0.5;
-  const isInboardTail = p.family === 'f117' || p.family === 'f22' || p.family === 'sr71';
-  const tipMult = isInboardTail ? ORIGAMI_LIMITS.inboardTailFactor : 1.0;
+  const tipMult = p.family === 'sr71' ? 2.0 : (p.family === 'f117' || p.family === 'f22') ? 0.0 : 1.0;
   const budget = availHalfW - ORIGAMI_LIMITS.autoFixMarginMm;
   const curSpanMm = availHalfW * clamp(p.wing_span_ratio, ob.wing_span_ratio[0], ob.wing_span_ratio[1]);
-  const excess = (p.keel_depth_mm + curSpanMm + p.winglet_height_mm * tipMult) - budget;
+  const excess = requiredHalfWidthMm(p, curSpanMm) - budget;
 
   if (excess > 0) {
-    const targetHalfSpan = Math.max(availHalfW * 0.38, budget - p.keel_depth_mm - p.winglet_height_mm * tipMult);
+    const targetHalfSpan = Math.max(availHalfW * 0.36, budget - p.keel_depth_mm - p.winglet_height_mm * tipMult);
     p.wing_span_ratio = clamp(Math.floor((targetHalfSpan / availHalfW) * 100) / 100, ob.wing_span_ratio[0], ob.wing_span_ratio[1]);
 
-    const rem = (p.keel_depth_mm + availHalfW * p.wing_span_ratio + p.winglet_height_mm * tipMult) - budget;
+    const rem = requiredHalfWidthMm(p, availHalfW * p.wing_span_ratio) - budget;
     if (rem > 0) {
-      if (p.winglet_height_mm > ORIGAMI_LIMITS.autoFixFoldMm) {
+      if (tipMult > 0 && p.winglet_height_mm > ORIGAMI_LIMITS.autoFixFoldMm) {
         p.winglet_height_mm -= Math.min(p.winglet_height_mm - ORIGAMI_LIMITS.autoFixFoldMm, Math.ceil(rem / tipMult));
       }
-      const rem2 = (p.keel_depth_mm + availHalfW * p.wing_span_ratio + p.winglet_height_mm * tipMult) - budget;
+      const rem2 = requiredHalfWidthMm(p, availHalfW * p.wing_span_ratio) - budget;
       if (rem2 > 0 && p.keel_depth_mm > ORIGAMI_LIMITS.autoFixFoldMm) {
         p.keel_depth_mm = Math.max(ORIGAMI_LIMITS.autoFixFoldMm, Math.floor(p.keel_depth_mm - rem2));
       }
@@ -428,7 +276,7 @@ export function autoFixOrigami(spec) {
 
 /**
  * Exact top-down orthographic projection of the compiled 3D simulated aircraft,
- * ensuring the final origami diagram matches the simulated geometry 1:1.
+ * used on the Multi-Part Airframe card (non-single-sheet sailplane).
  */
 export function renderExactSimulatedPlanform(ir, pal, opts = {}) {
   const { W = 230, H = 260, showWinglets = true, showReflex = true, showCanards = true } = opts;
@@ -497,147 +345,8 @@ export function renderExactSimulatedPlanform(ir, pal, opts = {}) {
 }
 
 /**
- * Render an SVG origami step illustration for either the "before" state (dashed crease + fold arrows)
- * or the "after" state (resulting folded shape, converging to exact simulated planform).
+ * Render an exact simulated SVG diagram for a step's 'before' or 'after' physical paper state.
  */
-export function renderOrigamiStepDiagram(stepObj, stepIdx, phase, spec, rep, ir, pal) {
-  const p = spec.origami;
-  const W = 230, H = 260;
-  const isLand = rep.is_landscape;
-  const xL = isLand ? 24 : 42, xR = isLand ? 206 : 188, xM = 115;
-  const yT = isLand ? 54 : 24, yB = isLand ? 206 : 236, w = xR - xL, h = yB - yT;
-  const yNose = yT + clamp(p.nose_fold_ratio, 0.22, 0.65) * h;
-  const yLock = yT + clamp(p.nose_fold_ratio * 0.78, 0.16, 0.52) * h;
-  const yTaper = Math.min(yB - 14, yNose + 0.24 * h);
-  const saw = p.trailing_sawtooth > 0.20 ? 26 * p.trailing_sawtooth : 0;
-
-  const { paperFront: front, paperBack: back, paperStroke: stroke, primary: valley, fail: mtn, warn, pass: ok } = pal;
-
-  const arrowDef = `<defs>
-    <filter id="p-sh-${phase}-${stepIdx}" x="-12%" y="-12%" width="128%" height="128%">
-      <feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="${pal.isLight ? '#0f172a' : '#000000'}" flood-opacity="${pal.isLight ? '0.14' : '0.45'}"/>
-    </filter>
-    <marker id="arr-b-${phase}-${stepIdx}" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="${valley}"/></marker>
-    <marker id="arr-r-${phase}-${stepIdx}" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="${mtn}"/></marker>
-    <marker id="arr-g-${phase}-${stepIdx}" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="${ok}"/></marker>
-    <marker id="arr-w-${phase}-${stepIdx}" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="${warn}"/></marker>
-  </defs>`;
-
-  const kind = stepObj.kind;
-  const hasLock = p.nose_lock_layers > 0;
-  const hasTaper = p.sweep_deg > 50 || p.sweep_deg < 0 || ['f117', 'concorde', 'f22', 'sr71', 'typhoon', 'x29', 'shuttle'].includes(p.family);
-  const hasSaw = p.trailing_sawtooth > 0.20;
-
-  const flatSheet = `<rect x="${xL}" y="${yT}" width="${w}" height="${h}" rx="2" fill="${front}" stroke="${stroke}" stroke-width="1.6"/>`;
-  const centerCrease = `<line x1="${xM}" y1="${yT}" x2="${xM}" y2="${yB}" stroke="${stroke}" stroke-opacity="0.35" stroke-width="1.1" stroke-dasharray="4 3"/>`;
-  const pointedHouse = `
-    <polygon points="${xM},${yT} ${xR},${yNose} ${xR},${yB} ${xL},${yB} ${xL},${yNose}" fill="${front}" stroke="${stroke}" stroke-width="1.6"/>
-    <polygon points="${xM},${yT} ${xM},${yNose} ${xL},${yNose}" fill="${back}" stroke="${stroke}" stroke-width="1.3"/>
-    <polygon points="${xM},${yT} ${xR},${yNose} ${xM},${yNose}" fill="${back}" stroke="${stroke}" stroke-width="1.3"/>`;
-  const lockedBody = `
-    <polygon points="${xL + 18},${yT + 20} ${xR - 18},${yT + 20} ${xR},${yNose + 10} ${xR},${yB} ${xL},${yB} ${xL},${yNose + 10}" fill="${front}" stroke="${stroke}" stroke-width="1.6"/>
-    <polygon points="${xL + 18},${yT + 20} ${xR - 18},${yT + 20} ${xM},${yLock + 24}" fill="${back}" stroke="${stroke}" stroke-width="1.4"/>
-    <polygon points="${xM - 12},${yLock + 12} ${xM + 12},${yLock + 12} ${xM},${yLock + 28}" fill="${front}" stroke="${ok}" stroke-width="1.5"/>`;
-  const taperW = Math.min(w * 0.42, 56);
-  const taperedBody = `
-    <polygon points="${xM},${yT + 8} ${xM + taperW},${yTaper} ${xM + taperW},${yB} ${xM - taperW},${yB} ${xM - taperW},${yTaper}" fill="${front}" stroke="${stroke}" stroke-width="1.6"/>
-    <polygon points="${xM},${yT + 8} ${xM},${yB - 10} ${xM - taperW},${yTaper}" fill="${back}" stroke="${stroke}" stroke-width="1.3"/>
-    <polygon points="${xM},${yT + 8} ${xM + taperW},${yTaper} ${xM},${yB - 10}" fill="${back}" stroke="${stroke}" stroke-width="1.3"/>`;
-  const sawW = isLand ? w * 0.46 : Math.min(w * 0.44, 62);
-  const sawBody = `
-    <polygon points="${xM},${yT + 8} ${xM + sawW},${yTaper} ${xM + sawW},${yB - 4} ${xM + sawW * 0.52},${yB - saw - 6} ${xM},${yB - 2} ${xM - sawW * 0.52},${yB - saw - 6} ${xM - sawW},${yB - 4} ${xM - sawW},${yTaper}" fill="${front}" stroke="${stroke}" stroke-width="1.6"/>
-    <line x1="${xM}" y1="${yT + 8}" x2="${xM}" y2="${yB - 2}" stroke="${stroke}" stroke-opacity="0.4" stroke-width="1.2"/>`;
-
-  let body = '';
-  if (kind === 'center') {
-    body = phase === 'before'
-      ? `${flatSheet}
-        <line x1="${xM}" y1="${yT}" x2="${xM}" y2="${yB}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="6 4"/>
-        <path d="M ${xR - 16},${yT + h * 0.40} Q ${xM},${yT + h * 0.24} ${xL + 20},${yT + h * 0.40}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>
-        <path d="M ${xL + 20},${yT + h * 0.64} Q ${xM},${yT + h * 0.78} ${xR - 16},${yT + h * 0.64}" fill="none" stroke="${valley}" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#arr-b-${phase}-${stepIdx})"/>`
-      : `${flatSheet}<line x1="${xM}" y1="${yT}" x2="${xM}" y2="${yB}" stroke="${valley}" stroke-width="2" stroke-dasharray="5 3"/>`;
-  } else if (kind === 'nose') {
-    body = phase === 'before'
-      ? `${flatSheet}${centerCrease}
-        <line x1="${xM}" y1="${yT}" x2="${xL}" y2="${yNose}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="6 4"/>
-        <line x1="${xM}" y1="${yT}" x2="${xR}" y2="${yNose}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="6 4"/>
-        <path d="M ${xL + 10},${yT + 12} Q ${xL + 42},${yT + 20} ${xM - 12},${yNose - 10}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>
-        <path d="M ${xR - 10},${yT + 12} Q ${xR - 42},${yT + 20} ${xM + 12},${yNose - 10}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>`
-      : pointedHouse;
-  } else if (kind === 'lock') {
-    body = phase === 'before'
-      ? `${pointedHouse}
-        <line x1="${xL + 10}" y1="${yLock}" x2="${xR - 10}" y2="${yLock}" stroke="${ok}" stroke-width="2.4" stroke-dasharray="7 3"/>
-        <path d="M ${xM},${yT + 14} Q ${xM + 24},${yLock - 6} ${xM},${yLock + 24}" fill="none" stroke="${ok}" stroke-width="2.3" marker-end="url(#arr-g-${phase}-${stepIdx})"/>`
-      : lockedBody;
-  } else if (kind === 'taper') {
-    const base = hasLock ? lockedBody : pointedHouse;
-    body = phase === 'before'
-      ? `${base}
-        <line x1="${xM}" y1="${yT + 14}" x2="${xL + 14}" y2="${yTaper}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="6 4"/>
-        <line x1="${xM}" y1="${yT + 14}" x2="${xR - 14}" y2="${yTaper}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="6 4"/>
-        <path d="M ${xL + 12},${yNose + 18} Q ${xL + 44},${yNose + 14} ${xM - 14},${yNose + 30}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>
-        <path d="M ${xR - 12},${yNose + 18} Q ${xR - 44},${yNose + 14} ${xM + 14},${yNose + 30}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>`
-      : taperedBody;
-  } else if (kind === 'sawtooth') {
-    const base = hasTaper ? taperedBody : (hasLock ? lockedBody : pointedHouse);
-    body = phase === 'before'
-      ? `${base}
-        <polyline points="${xM - sawW * 0.85},${yB} ${xM - sawW * 0.48},${yB - saw - 4} ${xM},${yB - 4} ${xM + sawW * 0.48},${yB - saw - 4} ${xM + sawW * 0.85},${yB}" fill="none" stroke="${warn}" stroke-width="2.4" stroke-dasharray="4 3"/>
-        <path d="M ${xM - sawW * 0.48},${yB - 2} L ${xM - sawW * 0.48},${yB - saw - 14}" fill="none" stroke="${warn}" stroke-width="2.2" marker-end="url(#arr-w-${phase}-${stepIdx})"/>
-        <path d="M ${xM + sawW * 0.48},${yB - 2} L ${xM + sawW * 0.48},${yB - saw - 14}" fill="none" stroke="${warn}" stroke-width="2.2" marker-end="url(#arr-w-${phase}-${stepIdx})"/>`
-      : sawBody;
-  } else if (kind === 'canard') {
-    const base = hasSaw ? sawBody : hasTaper ? taperedBody : hasLock ? lockedBody : pointedHouse;
-    body = phase === 'before'
-      ? `${base}
-        <line x1="${xM - 18}" y1="${yT + 24}" x2="${xM - 34}" y2="${yT + 48}" stroke="${warn}" stroke-width="2.2" stroke-dasharray="4 3"/>
-        <line x1="${xM + 18}" y1="${yT + 24}" x2="${xM + 34}" y2="${yT + 48}" stroke="${warn}" stroke-width="2.2" stroke-dasharray="4 3"/>
-        <path d="M ${xM - 20},${yT + 44} L ${xM - 42},${yT + 36}" fill="none" stroke="${warn}" stroke-width="2" marker-end="url(#arr-w-${phase}-${stepIdx})"/>
-        <path d="M ${xM + 20},${yT + 44} L ${xM + 42},${yT + 36}" fill="none" stroke="${warn}" stroke-width="2" marker-end="url(#arr-w-${phase}-${stepIdx})"/>`
-      : renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: false, showReflex: false, showCanards: true }).svg;
-  } else if (kind === 'wings') {
-    const base = hasSaw ? sawBody : hasTaper ? taperedBody : hasLock ? lockedBody : pointedHouse;
-    if (phase === 'before') {
-      body = `${base}
-        <line x1="${xM - 12}" y1="${yT + 20}" x2="${xM - 12}" y2="${yB - 6}" stroke="${mtn}" stroke-width="2.4" stroke-dasharray="9 3 2 3"/>
-        <line x1="${xM + 12}" y1="${yT + 20}" x2="${xM + 12}" y2="${yB - 6}" stroke="${mtn}" stroke-width="2.4" stroke-dasharray="9 3 2 3"/>
-        <path d="M ${xM - 18},${yT + h * 0.45} Q ${xM - 48},${yT + h * 0.40} ${xM - 66},${yT + h * 0.56}" fill="none" stroke="${mtn}" stroke-width="2.2" marker-end="url(#arr-r-${phase}-${stepIdx})"/>
-        <path d="M ${xM + 18},${yT + h * 0.45} Q ${xM + 48},${yT + h * 0.40} ${xM + 66},${yT + h * 0.56}" fill="none" stroke="${mtn}" stroke-width="2.2" marker-end="url(#arr-r-${phase}-${stepIdx})"/>`;
-    } else {
-      const laterTips = rep.steps.some((st) => st.step > stepIdx && st.kind === 'winglets');
-      const laterTrim = rep.steps.some((st) => st.step > stepIdx && st.kind === 'trim');
-      body = renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: !laterTips, showReflex: !laterTrim, showCanards: true }).svg;
-    }
-  } else if (kind === 'winglets') {
-    if (phase === 'before') {
-      const ex = renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: false, showReflex: false, showCanards: true });
-      const isV = p.family === 'f117' || p.family === 'f22';
-      const fy = isV ? ir.geom.halfSpan * 0.26 : ir.geom.halfSpan * 0.86;
-      const xFL = Number(ex.tx(-fy)), xFR = Number(ex.tx(fy));
-      const yTopF = Number(ex.ty(ir.geom.length * 0.65)), yBotF = Number(ex.ty(ir.geom.length * 0.96));
-      body = `${ex.svg}
-        <line x1="${xFL}" y1="${yTopF}" x2="${xFL}" y2="${yBotF}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="5 3"/>
-        <line x1="${xFR}" y1="${yTopF}" x2="${xFR}" y2="${yBotF}" stroke="${valley}" stroke-width="2.4" stroke-dasharray="5 3"/>
-        <path d="M ${xFL - 8},${yBotF - 12} Q ${xFL},${yBotF - 30} ${xFL + 14},${yBotF - 20}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>
-        <path d="M ${xFR + 8},${yBotF - 12} Q ${xFR},${yBotF - 30} ${xFR - 14},${yBotF - 20}" fill="none" stroke="${valley}" stroke-width="2.2" marker-end="url(#arr-b-${phase}-${stepIdx})"/>`;
-    } else {
-      const laterTrim = rep.steps.some((st) => st.step > stepIdx && st.kind === 'trim');
-      body = renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: true, showReflex: !laterTrim, showCanards: true }).svg;
-    }
-  } else if (kind === 'trim') {
-    if (phase === 'before') {
-      const ex = renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: true, showReflex: false, showCanards: true });
-      const yTail = Number(ex.ty(ex.maxX));
-      body = `${ex.svg}
-        <path d="M ${xM - 34},${yTail + 4} L ${xM - 34},${yTail - 16}" fill="none" stroke="${ok}" stroke-width="2.4" marker-end="url(#arr-g-${phase}-${stepIdx})"/>
-        <path d="M ${xM + 34},${yTail + 4} L ${xM + 34},${yTail - 16}" fill="none" stroke="${ok}" stroke-width="2.4" marker-end="url(#arr-g-${phase}-${stepIdx})"/>`;
-    } else {
-      body = renderExactSimulatedPlanform(ir, pal, { W, H, showWinglets: true, showReflex: true, showCanards: true }).svg;
-    }
-  } else {
-    throw new Error(`Unknown origami step kind: "${kind}"`);
-  }
-
-  return `<svg viewBox="0 0 ${W} ${H}" class="w-full max-w-[260px] h-auto" role="img" aria-label="${phase} step ${stepIdx}">${arrowDef}<g filter="url(#p-sh-${phase}-${stepIdx})">${body}</g></svg>`;
+export function renderOrigamiStepDiagram(stepObj, phase, pal) {
+  return renderSimulatedStepSvg(stepObj, phase, pal);
 }

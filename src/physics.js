@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261225-16';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261225-16';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261225-16';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-01';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-01';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-01';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -494,7 +494,16 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       cz += w * c[2];
     }
     cg = [cx, 0, cz];
-    origamiReport = buildOrigamiReport(spec, mat, sheet, effNose, noseLm, halfSpan * 1000);
+    origamiReport = buildOrigamiReport(spec, mat, sheet, effNose, noseLm, halfSpan * 1000, {
+      lengthMm: length * 1000,
+      halfSpanMm: halfSpan * 1000,
+      sweepDeg,
+      dihedDeg,
+      elevDeg,
+      wingCam,
+      effNoseRatio,
+      sawVal,
+    });
   } else {
     // Freeform 3D Sandbox (fuselage boom + cambered wing + optional T-tail + nose ballast)
     const s = spec.sandbox;

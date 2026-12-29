@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEG, getMaterial, getPreset, getSheet, PRESETS } from '../src/config.js';
+import { DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS } from '../src/config.js';
 import { applyCoachFix, evaluateAll } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
+import { simulateOrigamiBlueprint, verifyOrigamiSimulation } from '../src/origami_sim.js';
 import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays } from '../src/renderer3d.js';
 import { computeAirfoilSliceGeometry } from '../src/slice2d.js';
 import { solveVlm3D } from '../src/vlm3d.js';
@@ -64,23 +65,129 @@ test('all 14 presets compile, evaluate 6 chambers, and build valid 3D meshes', (
   }
 });
 
-test('all 13 origami presets are foldable out-of-the-box with valid Before/After SVGs', () => {
+test('all 13 origami presets pass exact polygon-layer isometry, area conservation, continuity, and tool honesty on A4 and US Letter', () => {
   const origamiPresets = PRESETS.filter((p) => p.mode === 'origami');
   assert.equal(origamiPresets.length, 13);
 
-  for (const preset of origamiPresets) {
-    const spec = specFromPreset(preset);
-    const { ir } = evaluateAll(spec, 7.0, 7.0);
-    const rep = ir.origamiReport;
-    assert.equal(rep.is_foldable, true, `${preset.id} should be foldable: ${JSON.stringify(rep.issues)}`);
-    assert.ok(rep.steps.length >= 4, `${preset.id} should have folding steps`);
+  const pureOrigamiIds = new Set([
+    'nakamura_lock',
+    'classic_dart',
+    'distance_glider',
+    'sky_king',
+    'canard_wing',
+    'concorde_delta',
+    'sr71_blackbird',
+    'eurofighter_typhoon',
+    'space_shuttle',
+  ]);
+  const scissorsIds = new Set(['b2_spirit', 'f117_nighthawk', 'f22_raptor', 'x29_forward']);
 
-    for (const st of rep.steps) {
-      const before = renderOrigamiStepDiagram(st, st.step, 'before', spec, rep, ir, MOCK_PALETTE);
-      const after = renderOrigamiStepDiagram(st, st.step, 'after', spec, rep, ir, MOCK_PALETTE);
-      assert.ok(before.includes('<svg') && after.includes('<svg'), `${preset.id} step ${st.step} SVG invalid`);
+  for (const sheet of Object.values(SHEETS)) {
+    for (const preset of origamiPresets) {
+      const spec = specFromPreset(preset);
+      spec.paper.sheet = sheet.id;
+      const evaluated = evaluateAll(spec, 7.0, 7.0);
+      const { ir } = evaluated;
+      const rep = ir.origamiReport;
+      assert.equal(rep.is_foldable, true, `${preset.id} (${sheet.id}) should be foldable: ${JSON.stringify(rep.issues)}`);
+      assert.ok(rep.steps.length >= 6, `${preset.id} (${sheet.id}) should have atomic step-by-step sequence`);
+
+      // Worker structuredClone compatibility
+      const cloned = structuredClone(rep);
+      assert.equal(cloned.steps.length, rep.steps.length);
+
+      // Exact geometric simulation check using the compiled airframe context
+      const sim = simulateOrigamiBlueprint(spec, sheet, {
+        lengthMm: ir.geom.length * 1000,
+        halfSpanMm: ir.geom.halfSpan * 1000,
+        sweepDeg: ir.geom.sweepDeg,
+        dihedDeg: ir.geom.dihedDeg,
+        elevDeg: ir.geom.elevDeg,
+        wingCam: ir.geom.wingCam,
+        effNoseRatio: ir.geom.effNoseRatio,
+        sawVal: ir.geom.sawVal,
+      });
+      const check = verifyOrigamiSimulation(sim);
+      assert.equal(check.ok, true, `${preset.id} (${sheet.id}) simulation failed: ${check.errors.join('; ')}`);
+      assert.ok(check.maxEdgeErrMm < 1e-3, `${preset.id} edge error ${check.maxEdgeErrMm}`);
+      assert.ok(check.maxAreaErrMm2 < 0.5, `${preset.id} area error ${check.maxAreaErrMm2}`);
+
+      // Tool honesty & zero tape/glue
+      assert.equal(rep.tools_required.includes('Glue'), false);
+      assert.equal(rep.tools_required.includes('Tape'), false);
+      if (pureOrigamiIds.has(preset.id)) {
+        assert.deepEqual(rep.tools_required, [], `${preset.id} (${sheet.id}) must be pure origami with zero scissors`);
+        assert.equal(rep.discarded_area_pct, 0, `${preset.id} must discard 0% paper`);
+      } else if (scissorsIds.has(preset.id)) {
+        assert.deepEqual(rep.tools_required, ['Scissors'], `${preset.id} (${sheet.id}) must disclose scissors`);
+      }
+
+      // Step 1 fold_unfold leaves faces flat and unmoved while recording centerline crease
+      const s1 = rep.steps[0];
+      assert.equal(s1.action, 'fold_unfold', `${preset.id} step 1 must be fold_unfold`);
+      assert.equal(s1.beforeState.faces.length, s1.afterState.faces.length, `${preset.id} step 1 must leave sheet flat`);
+      assert.ok(s1.afterState.creases.length > s1.beforeState.creases.length, `${preset.id} step 1 must record crease`);
+
+      // Valid Before/After SVGs for every step (plus unclipped SPINE label check)
+      for (const st of rep.steps) {
+        const before = renderOrigamiStepDiagram(st, 'before', { ...MOCK_PALETTE, muted: '#64748b', flowAccent: '#0284c7' });
+        const after = renderOrigamiStepDiagram(st, 'after', { ...MOCK_PALETTE, muted: '#64748b', flowAccent: '#0284c7' });
+        assert.ok(before.includes('<svg') && after.includes('<svg'), `${preset.id} step ${st.step} SVG invalid`);
+        assert.equal(before.includes('NaN'), false, `${preset.id} step ${st.step} before SVG contains NaN`);
+        assert.equal(after.includes('NaN'), false, `${preset.id} step ${st.step} after SVG contains NaN`);
+        for (const [ph, svg] of [['before', before], ['after', after]]) {
+          const m = svg.match(/<text x="([^"]+)"[^>]*text-anchor="end"[^>]*>SPINE<\/text>/);
+          if (m) {
+            assert.ok(Number(m[1]) >= 40, `${preset.id} step ${st.step} ${ph} SPINE label clipped at x=${m[1]}`);
+          }
+        }
+        // Inside-reverse dorsal fin must sit strictly above non-fin layers so it stays visible
+        if (st.kind === 'reverse_fin') {
+          const finFaces = st.afterState.faces.filter((f) => f.group === 'dorsal_fin');
+          const stayFaces = st.afterState.faces.filter((f) => f.group !== 'dorsal_fin');
+          assert.ok(finFaces.length > 0, `${preset.id} (${sheet.id}) reverse_fin missing dorsal_fin faces`);
+          const minFinZ = Math.min(...finFaces.map((f) => f.z));
+          const maxStayZ = stayFaces.length ? Math.max(...stayFaces.map((f) => f.z)) : -Infinity;
+          assert.ok(minFinZ > maxStayZ, `${preset.id} (${sheet.id}) reverse_fin occluded: minFinZ=${minFinZ} <= maxStayZ=${maxStayZ}`);
+        }
+      }
     }
   }
+
+  // B-2 with trailing_sawtooth = 0 switches cleanly to pure origami (zero scissors, zero cut area)
+  const b2PureSpec = specFromPreset(getPreset('b2_spirit'));
+  b2PureSpec.origami.trailing_sawtooth = 0;
+  const b2PureRep = evaluateAll(b2PureSpec, 7.0, 7.0).ir.origamiReport;
+  assert.deepEqual(b2PureRep.tools_required, [], 'B-2 with zero sawtooth must require no scissors');
+  assert.equal(b2PureRep.discarded_area_pct, 0, 'B-2 with zero sawtooth must discard 0% paper');
+
+  // Aircraft-specific geometry checks on final unfolded state
+  const b2Rep = evaluateAll(specFromPreset(getPreset('b2_spirit')), 7.0, 7.0).ir.origamiReport;
+  assert.equal(b2Rep.is_landscape, true);
+  assert.ok(b2Rep.final_dims_mm.spanMm / b2Rep.final_dims_mm.lengthMm > 1.8, 'B-2 must be wide landscape flying wing');
+
+  const x29Faces = evaluateAll(specFromPreset(getPreset('x29_forward')), 7.0, 7.0).ir.origamiReport.steps.at(-1).afterState.faces;
+  assert.equal(x29Faces.some((f) => f.group === 'dorsal_fin'), true, 'X-29 must have upright reverse-folded dorsal fin');
+
+  for (const id of ['space_shuttle', 'concorde_delta', 'eurofighter_typhoon']) {
+    const finFaces = evaluateAll(specFromPreset(getPreset(id)), 7.0, 7.0).ir.origamiReport.steps.at(-1).afterState.faces;
+    assert.equal(finFaces.some((f) => f.group === 'dorsal_fin'), true, `${id} must have upright reverse-folded dorsal fin`);
+  }
+
+  for (const id of ['f117_nighthawk', 'f22_raptor']) {
+    const steps = evaluateAll(specFromPreset(getPreset(id)), 7.0, 7.0).ir.origamiReport.steps;
+    const cutStep = steps.find((s) => s.fold === 'cut');
+    assert.ok(cutStep && cutStep.afterState.faces.some((f) => f.group === 'vtail_tab'), `${id} scissor cut must leave real vtail_tab faces`);
+    const vtailStep = steps.find((s) => s.kind === 'winglets');
+    assert.ok(vtailStep, `${id} must have inboard V-tail fold step`);
+    const beforeTabCount = vtailStep.beforeState.faces.filter((f) => f.group === 'vtail_tab').length;
+    const afterFinCount = vtailStep.afterState.faces.filter((f) => f.subKind === 'inboard_vtail').length;
+    assert.ok(beforeTabCount > 0 && afterFinCount === beforeTabCount, `${id} must fold existing vtail_tab faces (${beforeTabCount}) with zero phantom faces (${afterFinCount})`);
+    assert.equal(vtailStep.afterState.faces.length, vtailStep.beforeState.faces.length, `${id} inboard V-tail step must preserve face count`);
+  }
+
+  const srFaces = evaluateAll(specFromPreset(getPreset('sr71_blackbird')), 7.0, 7.0).ir.origamiReport.steps.at(-1).afterState.faces;
+  assert.equal(srFaces.some((f) => f.subKind === 'z_pleat'), true, 'SR-71 must have mid-wing Z-pleat nacelles/rudders');
 });
 
 test('FBW jets (F-117, B-2, X-29) exhibit expected unaugmented instability while remaining foldable', () => {

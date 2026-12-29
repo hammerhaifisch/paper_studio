@@ -3,7 +3,7 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261225-16';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-01';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -17,9 +17,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261225-16';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261225-16';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261225-16';
+} from './config.js?v=20261229-01';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-01';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-01';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -28,9 +28,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261225-16';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261225-16';
-import { renderSimulationGuide } from './guide.js?v=20261225-16';
+} from './renderer3d.js?v=20261229-01';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-01';
+import { renderSimulationGuide } from './guide.js?v=20261229-01';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -503,34 +503,50 @@ function renderOrigamiView() {
   activeFoldStep = clamp(activeFoldStep, 1, Math.max(1, rep.steps.length));
   const curStep = rep.steps[activeFoldStep - 1];
   const stM = {
-    valley:   { c: pal.primary, d: '6 4',        l: 'Valley Fold' },
-    mountain: { c: pal.fail,    d: '10 3 2 3',   l: 'Mountain Fold' },
-    reverse:  { c: pal.warn,    d: '3 3',        l: 'Inside Reverse' },
-    lock:     { c: pal.pass,    d: '8 2',        l: 'Lock Fold' },
+    fold_unfold: { c: pal.primary,    d: '6 4',       l: 'Fold & Unfold' },
+    valley:      { c: pal.primary,    d: '6 4',       l: 'Valley Fold' },
+    mountain:    { c: pal.fail,       d: '9 3 2 3',   l: 'Mountain Fold' },
+    flip:        { c: pal.muted,      d: '4 4',       l: 'Flip Over' },
+    reverse:     { c: pal.warn,       d: '3 3',       l: 'Inside Reverse' },
+    pleat:       { c: pal.flowAccent, d: '7 3',       l: 'Z-Pleat' },
+    cut:         { c: pal.fail,       d: '4 3',       l: 'Scissors Cut' },
+    open:        { c: pal.pass,       d: '4 3',       l: 'Open & Shape' },
+    trim:        { c: pal.pass,       d: '4 3',       l: 'Airfoil Trim' },
   };
-  const curStyle = stM[curStep.fold];
+  const curStyle = stM[curStep.fold] || stM.valley;
 
-  const beforeSvg = renderOrigamiStepDiagram(curStep, activeFoldStep, 'before', spec, rep, ir, pal);
-  const afterSvg = renderOrigamiStepDiagram(curStep, activeFoldStep, 'after', spec, rep, ir, pal);
+  const beforeSvg = renderOrigamiStepDiagram(curStep, 'before', pal);
+  const afterSvg = renderOrigamiStepDiagram(curStep, 'after', pal);
+
+  const hasScissors = rep.tools_required.includes('Scissors');
+  const toolsBadge = hasScissors
+    ? `<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle('warn')}">✂ Scissors</span>`
+    : `<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="color:${pal.muted};border-color:var(--border)">Pure Origami</span>`;
 
   const asp = rep.is_landscape ? (rep.sheet_length_mm / rep.sheet_width_mm) : (rep.sheet_width_mm / rep.sheet_length_mm);
   const svgW = 240;
   const svgH = clamp(Math.round(svgW / asp), 175, 330);
   const pad = 22, dw = svgW - pad * 2, dh = svgH - pad * 2;
   const creaseLines = rep.creases.map((c) => {
-    const s = stM[c.fold];
-    const op = c.step === activeFoldStep ? 1 : c.step < activeFoldStep ? 0.58 : 0.22;
-    return `<line x1="${(pad + c.x1 * dw).toFixed(1)}" y1="${(pad + c.y1 * dh).toFixed(1)}" x2="${(pad + c.x2 * dw).toFixed(1)}" y2="${(pad + c.y2 * dh).toFixed(1)}" stroke="${s.c}" stroke-width="${c.step === activeFoldStep ? 2.6 : 1.4}" stroke-dasharray="${s.d}" stroke-opacity="${op}" stroke-linecap="round"/>`;
+    const s = stM[c.fold] || stM.valley;
+    const op = c.step === activeFoldStep ? 1 : c.step < activeFoldStep ? 0.55 : 0.20;
+    const sw = c.step === activeFoldStep ? 2.5 : (c.fold === 'cut' ? 1.8 : 1.35);
+    return `<line x1="${(pad + c.x1 * dw).toFixed(1)}" y1="${(pad + c.y1 * dh).toFixed(1)}" x2="${(pad + c.x2 * dw).toFixed(1)}" y2="${(pad + c.y2 * dh).toFixed(1)}" stroke="${s.c}" stroke-width="${sw}" stroke-dasharray="${s.d}" stroke-opacity="${op}" stroke-linecap="round"/>`;
   }).join('');
 
   const stepsHtml = rep.steps.map((s) => {
-    const m = stM[s.fold];
+    const m = stM[s.fold] || stM.valley;
     const act = s.step === activeFoldStep;
     return `<button type="button" data-fs="${s.step}" class="fs-btn w-full text-left p-2.5 rounded-lg border flex gap-2.5 items-start cursor-pointer transition ${act ? 'border-[var(--primary)] bg-[var(--background)] shadow-sm' : 'border-[var(--border)] hover:border-[var(--primary)]'}"><span class="w-6 h-6 rounded-full border border-[var(--border)] grid place-items-center font-mono text-xs font-semibold shrink-0" ${act ? 'style="background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)"' : ''}>${s.step}</span><span class="flex-1 min-w-0"><span class="flex items-center justify-between gap-2"><strong class="text-xs truncate">${escapeHtml(s.title)}</strong><span class="text-[11px] font-mono shrink-0" style="color:${m.c}">${escapeHtml(m.l)}</span></span><span class="block text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${escapeHtml(s.instruction)}</span></span></button>`;
   }).join('');
 
   const isFinalStep = activeFoldStep === rep.steps.length;
   const budgetNote = `${Math.round(rep.req_half_w_mm)} / ${Math.round(rep.avail_half_w_mm)} mm half-sheet (${rep.is_landscape ? 'Landscape' : 'Portrait'})`;
+  const dimsNote = rep.final_dims_mm
+    ? `Final: ${Math.round(rep.final_dims_mm.spanMm)} × ${Math.round(rep.final_dims_mm.lengthMm)} mm${hasScissors ? ` · ${rep.discarded_area_pct.toFixed(0)}% trimmed` : ''}`
+    : '';
+
+  const prevListScroll = box.querySelector('#fs-list')?.scrollTop ?? 0;
 
   box.innerHTML = `
     <div class="space-y-3 flex flex-col lg:h-[calc(100vh-84px)] min-h-0">
@@ -539,10 +555,10 @@ function renderOrigamiView() {
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-2.5 min-h-0 lg:h-full">
           <div class="flex items-center justify-between gap-2 shrink-0">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Folding Steps</h3>
-            <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable ? 'pass' : 'fail')}">${rep.is_foldable ? '✓ Foldable' : '✕ Unfoldable'}</span>
+            <span class="flex items-center gap-1.5 shrink-0">${toolsBadge}<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable ? 'pass' : 'fail')}">${rep.is_foldable ? '✓ Foldable' : '✕ Unfoldable'}</span></span>
           </div>
           ${rep.warnings.map((w) => `<div class="p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs shrink-0">▲ ${escapeHtml(w)}</div>`).join('')}
-          <div class="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">${stepsHtml}</div>
+          <div id="fs-list" class="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">${stepsHtml}</div>
         </div>
 
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-3 min-h-0 lg:h-full">
@@ -559,13 +575,14 @@ function renderOrigamiView() {
             </svg>
           </div>
           <div class="grid grid-cols-2 gap-1.5 text-xs text-[var(--muted-foreground)] shrink-0">
-            <span><strong style="color:${pal.primary}">---</strong> Valley</span>
+            <span><strong style="color:${pal.primary}">---</strong> Valley / Ref</span>
             <span><strong style="color:${pal.fail}">-·-</strong> Mountain</span>
             <span><strong style="color:${pal.warn}">···</strong> Reverse</span>
-            <span><strong style="color:${pal.pass}">—</strong> Lock</span>
+            ${hasScissors ? `<span><strong style="color:${pal.fail}">✂ --</strong> Scissors Cut</span>` : `<span><strong style="color:${pal.pass}">0</strong> Cuts / Glue</span>`}
           </div>
-          <div class="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--muted-foreground)] shrink-0">
-            Sheet budget: ${escapeHtml(budgetNote)}
+          <div class="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--muted-foreground)] shrink-0 space-y-0.5">
+            <div>${escapeHtml(budgetNote)}</div>
+            ${dimsNote ? `<div>${escapeHtml(dimsNote)}</div>` : ''}
           </div>
         </div>
 
@@ -606,6 +623,10 @@ function renderOrigamiView() {
       </div>
     </div>`;
 
+  const fsList = box.querySelector('#fs-list');
+  if (fsList) fsList.scrollTop = prevListScroll;
+  box.querySelector(`.fs-btn[data-fs="${activeFoldStep}"]`)?.scrollIntoView({ block: 'nearest' });
+
   const af = box.querySelector('#origami-autofix-btn');
   if (af) af.addEventListener('click', runAutoFixOrigami);
   box.querySelector('#fs-range').addEventListener('input', (e) => { activeFoldStep = Number(e.target.value); renderOrigamiView(); });
@@ -622,8 +643,6 @@ function stepOrigami(delta) {
   if (next === activeFoldStep) return;
   activeFoldStep = next;
   renderOrigamiView();
-  const activeBtn = byId('view-origami').querySelector(`.fs-btn[data-fs="${activeFoldStep}"]`);
-  if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
 }
 
 // Background Tier-1 physics Web Worker (3D VLM + 2D Viscous BL + RK4 6-DOF)
@@ -633,7 +652,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261225-16', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-01', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {

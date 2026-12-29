@@ -10,8 +10,8 @@
  *   - Profile drag: Squire-Young wake closure at the trailing edge
  */
 
-import { clamp } from './math.js?v=20261225-16';
-import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261225-16';
+import { clamp } from './math.js?v=20261229-01';
+import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-01';
 
 /** Cebeci-Bradshaw piecewise correlation for Thwaites laminar shape factor H(lambda). */
 function thwaitesH(lam) {

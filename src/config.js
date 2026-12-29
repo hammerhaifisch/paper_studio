@@ -49,7 +49,6 @@ export const ORIGAMI_LIMITS = Object.freeze({
   autoFixNoseSawSum: 0.80,
   widthToleranceMm: 0.5,  // Allowance before flagging sheet-width violation
   autoFixMarginMm: 2.0,   // Clearance margin targeted by the auto-fix solver
-  inboardTailFactor: 0.55,// Fraction of canted twin-tail height drawn from half-sheet width
 });
 
 /** Canonical parameter ranges shared by sliders, 3D sculpt handles, and geometry compilation. */
@@ -207,7 +206,7 @@ export const PRESETS = Object.freeze([
     mode: 'origami',
     fbw: null,
     tagline: 'Blended fuselage chines, 60° delta wings, twin J58 nacelles & inward-canted rudders.',
-    origami: { family: 'sr71', nose_fold_ratio: 0.46, nose_lock_layers: 2, wing_span_ratio: 0.60, sweep_deg: 60, keel_depth_mm: 16, dihedral_deg: 2.5, winglet_height_mm: 16, winglet_cant_deg: -15, elevator_deg: 5.4, camber_pct: 0.6, canard_ratio: 0, trailing_sawtooth: 0.12, landmark_snap: true },
+    origami: { family: 'sr71', nose_fold_ratio: 0.46, nose_lock_layers: 2, wing_span_ratio: 0.56, sweep_deg: 60, keel_depth_mm: 14, dihedral_deg: 2.5, winglet_height_mm: 15, winglet_cant_deg: -15, elevator_deg: 5.4, camber_pct: 0.6, canard_ratio: 0, trailing_sawtooth: 0.12, landmark_snap: true },
   },
   {
     id: 'eurofighter_typhoon',
