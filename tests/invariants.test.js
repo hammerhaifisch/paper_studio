@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS } from '../src/config.js';
+import { DEFAULT_SHEET_ID, DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS } from '../src/config.js';
 import { applyCoachFix, evaluateAll } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
 import { simulateOrigamiBlueprint, verifyOrigamiSimulation } from '../src/origami_sim.js';
@@ -26,13 +26,15 @@ const MOCK_PALETTE = {
 function specFromPreset(preset) {
   return {
     mode: preset.mode,
-    paper: { sheet: 'a4', material: preset.mat },
+    paper: { sheet: DEFAULT_SHEET_ID, material: preset.mat },
     origami: { ...preset.origami },
     sandbox: preset.sandbox ? { ...preset.sandbox } : null,
   };
 }
 
 test('boundary lookups fail explicitly on unknown IDs', () => {
+  assert.equal(DEFAULT_SHEET_ID, 'letter');
+  assert.equal(Object.keys(SHEETS)[0], 'letter');
   assert.throws(() => getMaterial('unknown_material'), /Unknown material/);
   assert.throws(() => getSheet('unknown_sheet'), /Unknown sheet size/);
   assert.throws(() => getPreset('unknown_preset'), /Unknown aircraft preset/);
@@ -184,6 +186,44 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
     const afterFinCount = vtailStep.afterState.faces.filter((f) => f.subKind === 'inboard_vtail').length;
     assert.ok(beforeTabCount > 0 && afterFinCount === beforeTabCount, `${id} must fold existing vtail_tab faces (${beforeTabCount}) with zero phantom faces (${afterFinCount})`);
     assert.equal(vtailStep.afterState.faces.length, vtailStep.beforeState.faces.length, `${id} inboard V-tail step must preserve face count`);
+  }
+
+  const spanChecked = new Set([
+    'b2_spirit', 'f117_nighthawk', 'f22_raptor', 'space_shuttle', 'classic_dart',
+    'eurofighter_typhoon', 'canard_wing', 'sky_king', 'sr71_blackbird', 'x29_forward', 'concorde_delta',
+  ]);
+  const lenChecked = new Set([
+    'b2_spirit', 'f117_nighthawk', 'f22_raptor', 'space_shuttle', 'classic_dart',
+    'sky_king', 'sr71_blackbird', 'x29_forward',
+  ]);
+  const ridgeChecked = new Set(['b2_spirit', 'f117_nighthawk', 'space_shuttle']);
+
+  for (const sheet of Object.values(SHEETS)) {
+    for (const preset of origamiPresets) {
+      const spec = specFromPreset(preset);
+      spec.paper.sheet = sheet.id;
+      const evaluated = evaluateAll(spec, 7.0, 7.0);
+      const { ir } = evaluated;
+      const rep = ir.origamiReport;
+      const physSpanMm = ir.geom.halfSpan * 2000;
+      const physLenMm = ir.geom.length * 1000;
+      if (spanChecked.has(preset.id)) {
+        const dSpan = Math.abs(rep.final_dims_mm.spanMm - physSpanMm);
+        assert.ok(dSpan <= 14, `${preset.id} (${sheet.id}) span mismatch ${dSpan.toFixed(1)} mm (sim=${rep.final_dims_mm.spanMm.toFixed(1)}, phys=${physSpanMm.toFixed(1)})`);
+      }
+      if (lenChecked.has(preset.id)) {
+        const dLen = Math.abs(rep.final_dims_mm.lengthMm - physLenMm);
+        assert.ok(dLen <= 15, `${preset.id} (${sheet.id}) length mismatch ${dLen.toFixed(1)} mm (sim=${rep.final_dims_mm.lengthMm.toFixed(1)}, phys=${physLenMm.toFixed(1)})`);
+      }
+      const finalStep = rep.steps.at(-1);
+      if (ridgeChecked.has(preset.id)) {
+        const fp = finalStep.afterState.frontProfile;
+        assert.ok(fp && fp.dorsalRidge && fp.dorsalRidge.heightMm >= 5, `${preset.id} (${sheet.id}) must produce >=5 mm dorsalRidge`);
+      }
+      const finalSvg = renderOrigamiStepDiagram(finalStep, 'after', { ...MOCK_PALETTE, muted: '#64748b', flowAccent: '#0284c7' });
+      assert.equal(finalSvg.includes('FRONT PROFILE'), true, `${preset.id} (${sheet.id}) final SVG must render FRONT PROFILE`);
+      assert.equal(finalSvg.includes('NaN'), false, `${preset.id} (${sheet.id}) final SVG contains NaN`);
+    }
   }
 
   const srFaces = evaluateAll(specFromPreset(getPreset('sr71_blackbird')), 7.0, 7.0).ir.origamiReport.steps.at(-1).afterState.faces;

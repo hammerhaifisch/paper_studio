@@ -8,9 +8,11 @@ export const NU = 1.5e-5;       // Air kinematic viscosity [m^2/s]
 export const GRAVITY = 9.80665; // Standard gravity [m/s^2]
 export const DEG = Math.PI / 180;
 
+export const DEFAULT_SHEET_ID = 'letter';
+
 export const SHEETS = Object.freeze({
-  a4:     Object.freeze({ id: 'a4',     label: 'A4 Sheet',  widthMm: 210.0, lengthMm: 297.0 }),
   letter: Object.freeze({ id: 'letter', label: 'US Letter', widthMm: 215.9, lengthMm: 279.4 }),
+  a4:     Object.freeze({ id: 'a4',     label: 'A4 Sheet',  widthMm: 210.0, lengthMm: 297.0 }),
 });
 
 /**

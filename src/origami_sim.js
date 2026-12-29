@@ -6,8 +6,8 @@
  * edge-length isometry, area conservation, and step-to-step continuity.
  */
 
-import { clamp } from './math.js?v=20261229-01';
-import { DEG } from './config.js?v=20261229-01';
+import { clamp } from './math.js?v=20261229-02';
+import { DEG } from './config.js?v=20261229-02';
 
 const EPS = 1e-4;
 const MIN_FACE_AREA = 0.02; // mm^2 — drop only truly degenerate numerical slivers
@@ -288,6 +288,18 @@ function cloneFace(f) {
   };
 }
 
+function cloneFrontProfile(fp) {
+  if (!fp) return null;
+  return {
+    halfSpanMm: fp.halfSpanMm,
+    keelMm: fp.keelMm,
+    dihedDeg: fp.dihedDeg,
+    dorsalFinMm: fp.dorsalFinMm || 0,
+    dorsalRidge: fp.dorsalRidge ? { ...fp.dorsalRidge } : null,
+    winglets: fp.winglets ? { ...fp.winglets } : null,
+  };
+}
+
 function cloneState(state) {
   return {
     W: state.W,
@@ -301,6 +313,8 @@ function cloneState(state) {
     elevDeg: state.elevDeg || 0,
     camberPct: state.camberPct || 0,
     noseTipDroop: Boolean(state.noseTipDroop),
+    frontProfile: cloneFrontProfile(state.frontProfile),
+    dorsalRidgeOverlay: state.dorsalRidgeOverlay ? { ...state.dorsalRidgeOverlay } : null,
   };
 }
 
@@ -325,6 +339,8 @@ function makeInitialState(W, H) {
     elevDeg: 0,
     camberPct: 0,
     noseTipDroop: false,
+    frontProfile: null,
+    dorsalRidgeOverlay: null,
   };
 }
 
@@ -979,6 +995,20 @@ function opOpenWings(state, steps, keelMm, opts, meta) {
     }
   }
 
+  const afterXs = state.faces.flatMap((f) => f.pts.map((p) => p[0]));
+  const halfSpanAfter = Math.max(20, ...afterXs.map(Math.abs));
+  const finFacesBefore = beforeState.faces.filter((f) => f.group === 'dorsal_fin');
+  const finMaxX = finFacesBefore.length ? Math.max(...finFacesBefore.flatMap((f) => f.pts.map((p) => p[0]))) : 0;
+  const dorsalFinMm = opts.dorsalFinMm ?? (finMaxX > keelMm + 2 ? clamp(finMaxX - keelMm, 22, 42) : 0);
+  state.frontProfile = {
+    halfSpanMm: halfSpanAfter,
+    keelMm: Math.max(0, keelMm),
+    dihedDeg: opts.dihedDeg || 0,
+    dorsalFinMm,
+    dorsalRidge: null,
+    winglets: null,
+  };
+
   const afterState = cloneState(state);
   const xs = afterState.faces.flatMap((f) => f.pts.map((p) => p[0]));
   const ys = afterState.faces.flatMap((f) => f.pts.map((p) => p[1]));
@@ -1007,7 +1037,7 @@ function opOpenWings(state, steps, keelMm, opts, meta) {
   });
 }
 
-function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cantDeg, isPleat, isInboard, hingeR = null, title, instruction, landmark, kind }) {
+function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cantDeg, isPleat, pleatStyle = 'nacelle', isInboard, hingeR = null, title, instruction, landmark, kind }) {
   const step = steps.length + 1;
   const beforeState = cloneState(state);
   const hingeL = hingeR ? [[-hingeR[0][0], hingeR[0][1]], [-hingeR[1][0], hingeR[1][1]]] : null;
@@ -1049,13 +1079,13 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
     }
   }
 
-  // Transform outer panel, mid-wing Z-pleat, or real cut-out inboard V-tail tab
+  // Transform outer panel, mid-wing Z-pleat / payload box, or real cut-out inboard V-tail tab
   const cantDx = clamp(Math.sin(cantDeg * DEG) * heightMm * 0.45, -7, 7);
   const nextFaces = [];
   let arrows = null;
   if (isPleat) {
-    // Mid-wing Z-pleat consumes 2 * heightMm of spanwise paper per side as the ridge folds up and back out.
-    const pleatConsume = clamp(heightMm * 1.9, 10, 34);
+    // Mid-wing Z-pleat or dorsal payload-bay box consumes 2 * heightMm of spanwise paper per side.
+    const pleatConsume = pleatStyle === 'payload_box' ? 2 * heightMm : clamp(heightMm * 1.9, 10, 34);
     for (const f of beforeState.faces) {
       if (f.group === 'dorsal_fin' || f.group === 'keel') {
         nextFaces.push(cloneFace(f));
@@ -1079,14 +1109,15 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
         }
       }
     }
-    const stripW = Math.max(3.6, Math.abs(cantDx) + 2.8);
+    const stripW = pleatStyle === 'payload_box' ? 2.6 : Math.max(3.6, Math.abs(cantDx) + 2.8);
+    const subKind = pleatStyle === 'payload_box' ? 'payload_box' : 'z_pleat';
     nextFaces.push({
       pts: [[xFoldR, yTop], [xFoldR + cantDx - stripW * 0.5, yTop + 6], [xFoldR + cantDx - stripW * 0.5, yBot], [xFoldR, yBot]],
       sheetPts: [[xFoldR, yTop], [xFoldR + 2.6, yTop + 6], [xFoldR + 2.6, yBot], [xFoldR, yBot]],
       side: 'back',
       z: 65,
       group: 'winglet',
-      subKind: 'z_pleat',
+      subKind,
     });
     nextFaces.push({
       pts: [[-xFoldR, yTop], [-xFoldR - cantDx + stripW * 0.5, yTop + 6], [-xFoldR - cantDx + stripW * 0.5, yBot], [-xFoldR, yBot]],
@@ -1094,7 +1125,7 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
       side: 'back',
       z: 65,
       group: 'winglet',
-      subKind: 'z_pleat',
+      subKind,
     });
   } else if (isInboard) {
     const perpScale = Math.max(0.35, Math.abs(Math.sin(cantDeg * DEG)));
@@ -1211,6 +1242,21 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
     }
   }
   state.faces = nextFaces;
+  if (state.frontProfile) {
+    const postHalfSpan = Math.max(20, ...state.faces.flatMap((f) => f.pts.map((p) => Math.abs(p[0]))));
+    if (isPleat && pleatStyle === 'payload_box') {
+      state.frontProfile.dorsalRidge = { halfW: xFoldR, heightMm, style: 'box' };
+      state.frontProfile.halfSpanMm = postHalfSpan;
+    } else if (isPleat) {
+      state.frontProfile.winglets = { kind: 'pleat', xMm: xFoldR, heightMm, cantDeg };
+      state.frontProfile.halfSpanMm = postHalfSpan;
+    } else if (isInboard) {
+      state.frontProfile.winglets = { kind: 'inboard', xMm: xFoldR, heightMm, cantDeg };
+    } else {
+      state.frontProfile.winglets = { kind: 'tip', xMm: xFoldR, heightMm, cantDeg };
+      state.frontProfile.halfSpanMm = xFoldR;
+    }
+  }
   const afterState = cloneState(state);
   const ym = 0.5 * (yTop + yBot);
   steps.push({
@@ -1304,6 +1350,66 @@ function opTrimReflex(state, steps, { elevDeg, camberPct, noseTipDroop = false }
   });
 }
 
+/**
+ * Developable 3D conical ridge fold (zero cuts, zero glue): one centerline mountain ridge
+ * flanked by two symmetric valley shoulder creases meeting at the nose apex (0, yApex).
+ */
+function opConicalDorsalRidge(state, steps, { yApex, xShoulderR, yShoulder, ySpineEnd, heightMm, style = 'tent', title, instruction, landmark }) {
+  const step = steps.length + 1;
+  const beforeState = cloneState(state);
+  const segs = [
+    { p0: [0, yApex], p1: [0, ySpineEnd], fold: 'mountain' },
+    { p0: [0, yApex], p1: [xShoulderR, yShoulder], fold: 'valley' },
+    { p0: [0, yApex], p1: [-xShoulderR, yShoulder], fold: 'valley' },
+  ];
+  const guideLines = segs.map((s) => ({ p1: s.p0, p2: s.p1, fold: s.fold }));
+
+  // Project only shoulder valley creases (and spine mountain) cleanly onto unfolded sheet bounds
+  for (const s of segs) {
+    for (const f of beforeState.faces) {
+      if (f.group === 'dorsal_fin' || f.group === 'keel' || f.group === 'winglet') continue;
+      const fSeg = clipSegmentToConvexPoly(s.p0, s.p1, f.pts);
+      if (!fSeg) continue;
+      const s1 = ptsToSheet(f, fSeg[0]);
+      const s2 = ptsToSheet(f, fSeg[1]);
+      if (
+        s1[0] >= -0.01 && s1[0] <= state.W + 0.01 && s1[1] >= -0.01 && s1[1] <= state.H + 0.01 &&
+        s2[0] >= -0.01 && s2[0] <= state.W + 0.01 && s2[1] >= -0.01 && s2[1] <= state.H + 0.01
+      ) {
+        recordCrease(state, s1[0], s1[1], s2[0], s2[1], s.fold, step);
+      }
+    }
+  }
+
+  state.dorsalRidgeOverlay = { yApex, xShoulderR, yShoulder, ySpineEnd };
+  if (state.frontProfile) {
+    state.frontProfile.dorsalRidge = { halfW: xShoulderR, heightMm, style };
+  }
+  const afterState = cloneState(state);
+  const yMid = 0.5 * (yApex + yShoulder);
+  steps.push({
+    step,
+    kind: 'dorsal_ridge',
+    action: 'mountain',
+    title,
+    instruction,
+    landmark,
+    fold: 'mountain',
+    tools: [],
+    beforeState,
+    afterState,
+    guides: {
+      lines: guideLines,
+      arrows: [
+        { kind: 'mountain', from: [-xShoulderR * 0.92, yMid + 6], ctrl: [-xShoulderR * 0.46, yMid - 10], to: [-3, yMid - 2] },
+        { kind: 'mountain', from: [xShoulderR * 0.92, yMid + 6], ctrl: [xShoulderR * 0.46, yMid - 10], to: [3, yMid - 2] },
+      ],
+      cuts: [],
+      labels: [],
+    },
+  });
+}
+
 // ---------- Per-family physically verified folding recipes ----------
 
 function buildB2(state, steps, p, ctx) {
@@ -1364,6 +1470,8 @@ function buildB2(state, steps, p, ctx) {
   });
 
   const sawVal = p.trailing_sawtooth;
+  let canopyRootY = H;
+  let canopyShoulderY = Math.max(yCrease + 40, H - 12);
   if (sawVal > 0.20) {
     // Exact B-2A double-W sawtooth trailing edge matching src/physics.js lines 115-133
     const y0 = 2.2;
@@ -1386,6 +1494,8 @@ function buildB2(state, steps, p, ctx) {
     const rB = yCrease + lr(xTePlain, xTeB_s);
     const rC = yCrease + lr(xTePlain, xTeC_s);
     const rD = yCrease + lr(xTePlain, xTeD);
+    canopyRootY = rRoot;
+    canopyShoulderY = rA;
 
     const keptRegions = [
       { group: 'wing', poly: [[0, yCrease], [yA, yCrease + xLeA], [yA, rA], [0, rRoot]] },
@@ -1427,6 +1537,19 @@ function buildB2(state, steps, p, ctx) {
     title: 'Open Flying Wing',
     instruction: `Unfold both wings flat (${Math.round(halfSpanMm * 2)} mm span, ${p.dihedral_deg.toFixed(1)}° dihedral). Notice the double-ply locked leading edge holds the airfoil rigid without tape or glue.`,
     landmark: `${Math.round(halfSpanMm * 2)} mm span`,
+  });
+
+  const cosD = Math.cos(p.dihedral_deg * DEG);
+  opConicalDorsalRidge(state, steps, {
+    yApex: yCrease,
+    xShoulderR: halfSpanMm * 0.18 * cosD,
+    yShoulder: canopyShoulderY,
+    ySpineEnd: canopyRootY,
+    heightMm: 6,
+    style: 'tent',
+    title: 'Shape 3D Dorsal Cockpit Canopy',
+    instruction: 'Crease the centerline upward as a mountain ridge and pinch the two shoulder lines down as valley folds to raise a ~6 mm cockpit canopy ridge and stiffen the centerbody without glue (separate curved S-duct pods cannot be formed from one uncut sheet).',
+    landmark: '~6 mm canopy ridge',
   });
 
   if (p.winglet_height_mm > 2) {
@@ -1478,7 +1601,9 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
 
   // Nose peak straight down
   const yNoseDown = clamp(isFloater ? yFold : Math.max(hw + 14, yFold + 20), hw * 0.72, H * 0.60);
-  const yHoriz = Math.max(hw * 0.52, Math.min(hw, yNoseDown));
+  const yHoriz = isFloater
+    ? Math.max(hw * 0.52, Math.min(hw, yNoseDown))
+    : clamp(ctx.effNoseRatio * H * 0.78, hw * 0.56, hw * 0.88);
   opSingleFold(state, steps, [-hw, yHoriz], [hw, yHoriz], -1, {
     kind: 'nose_down',
     fold: 'valley',
@@ -1492,7 +1617,6 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
   const exposeGap = isFloater ? 14 : 20;
   const yMeet = Math.min(H - 40, 2 * yHoriz - exposeGap);
   const shoulderEndX = hw;
-  const dx = hw;
   const dy = Math.max(24, yMeet - yHoriz);
   const slopeStart = yHoriz;
   opSymmetricFold(state, steps, [0, slopeStart], [shoulderEndX, slopeStart + dy * 0.85], -1, {
@@ -1548,7 +1672,7 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(hw - p.keel_depth_mm - p.winglet_height_mm, 24, hw - 6);
+    const xTip = clamp(ctx.halfSpanMm, 24, hw - Math.max(2, p.keel_depth_mm) - 6);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip,
       yTop: yHoriz,
@@ -1592,14 +1716,14 @@ function buildDart(state, steps, p, ctx) {
     ],
   });
 
-  // Slanted leading edges to centerline (spear sweep)
-  const sweepTan = Math.tan(clamp(90 - Math.max(45, ctx.sweepDeg), 12, 42) * DEG);
-  const yEdge = clamp(hw / sweepTan, hw * 1.15, H - 18);
-  opSymmetricFold(state, steps, [0, 0], [hw, yEdge], -1, {
+  // Slanted leading edges to centerline (spear sweep) ending at exact target wingspan edge
+  const keelMm = Math.max(2, p.keel_depth_mm);
+  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + p.winglet_height_mm, hw * 0.62, hw);
+  opSymmetricFold(state, steps, [0, 0], [xTailEdge, H], -1, {
     kind: 'taper',
     fold: 'valley',
     title: 'Slanted Leading Edges to Center',
-    instruction: `Fold both slanted outer leading edges inward to meet the centerline crease, forming the narrow ${Math.round(ctx.sweepDeg)}° spear dart.`,
+    instruction: `Fold both slanted outer leading edges inward to hit ${Math.round(xTailEdge)} mm from center at the tail, forming the narrow ${Math.round(ctx.sweepDeg)}° spear dart.`,
     landmark: `${Math.round(ctx.sweepDeg)}° sweep`,
     arrows: [
       { kind: 'valley', from: [-hw * 0.72, hw * 0.75], ctrl: [-hw * 0.38, hw * 0.90], to: [-8, hw * 1.08] },
@@ -1607,13 +1731,13 @@ function buildDart(state, steps, p, ctx) {
     ],
   });
 
-  if (p.nose_lock_layers >= 2) {
-    const yLock = clamp(ctx.effNoseRatio * 0.35 * H, 28, 64);
-    opSingleFold(state, steps, [-40, yLock], [40, yLock], -1, {
+  if (p.nose_lock_layers >= 1) {
+    const yLock = clamp(H - ctx.lengthMm, 22, 54);
+    opSingleFold(state, steps, [-48, yLock], [48, yLock], -1, {
       kind: 'lock',
       fold: 'valley',
       title: 'Tuck Heavy Nose Tip',
-      instruction: `Fold the sharp nose tip back ${Math.round(yLock)} mm to thicken the nose stack for forward balance.`,
+      instruction: `Fold the sharp nose tip back ${Math.round(yLock)} mm to thicken the nose stack for forward balance and match the ${Math.round(ctx.lengthMm)} mm fuselage length.`,
       landmark: `${Math.round(yLock)} mm tip fold`,
       arrows: [{ kind: 'valley', from: [0, 4], ctrl: [18, yLock * 0.7], to: [0, yLock + 20] }],
     });
@@ -1626,13 +1750,13 @@ function buildDart(state, steps, p, ctx) {
     landmark: 'flaps inside',
   });
 
-  opFoldWingsDown(state, steps, Math.max(2, p.keel_depth_mm), {
+  opFoldWingsDown(state, steps, keelMm, {
     title: 'Fold Spear Wings Down',
     instruction: `Fold both wings down parallel to the spine leaving a ${Math.round(p.keel_depth_mm)} mm deep V-keel.`,
     landmark: `${Math.round(p.keel_depth_mm)} mm keel`,
   });
 
-  opOpenWings(state, steps, Math.max(2, p.keel_depth_mm), {
+  opOpenWings(state, steps, keelMm, {
     dihedDeg: p.dihedral_deg,
     wingsAlreadyFoldedDown: true,
   }, {
@@ -1642,7 +1766,7 @@ function buildDart(state, steps, p, ctx) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(hw - p.keel_depth_mm - p.winglet_height_mm, 24, hw - 6);
+    const xTip = clamp(ctx.halfSpanMm, 24, hw - keelMm - 6);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip, yTop: 60, yBot: H,
       heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
@@ -1687,7 +1811,7 @@ function buildSuzanneGlider(state, steps, p, ctx) {
   });
 
   // Step 3: Top edge down to X-center horizontal crease (Suzanne signature!)
-  const yDrop = clamp(ctx.effNoseRatio * 0.42 * H, 42, hw * 0.68);
+  const yDrop = clamp(H * 0.14, 34, 44);
   opSingleFold(state, steps, [-hw, yDrop], [hw, yDrop], -1, {
     kind: 'nose_blank',
     fold: 'valley',
@@ -1712,7 +1836,7 @@ function buildSuzanneGlider(state, steps, p, ctx) {
   });
 
   // Step 5: Fold nose peak down over the folded flaps
-  const yPeakDown = clamp(yNewTop + hw * 0.68, yNewTop + 55, H * 0.62);
+  const yPeakDown = clamp(yDrop + hw * 0.34, yDrop + 28, H * 0.36);
   opSingleFold(state, steps, [-hw, yPeakDown], [hw, yPeakDown], -1, {
     kind: 'lock',
     fold: 'valley',
@@ -1746,7 +1870,7 @@ function buildSuzanneGlider(state, steps, p, ctx) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(hw - p.keel_depth_mm - p.winglet_height_mm, 24, hw - 6);
+    const xTip = clamp(ctx.halfSpanMm, 24, hw - Math.max(2, p.keel_depth_mm) - 6);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip, yTop: yPeakDown, yBot: H,
       heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
@@ -1787,7 +1911,7 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
   });
 
   // Fold nose down then accordion-pleat tip UP so symmetric triangular canard ears project out!
-  const yFoldDown = clamp(hw * 0.88, 76, 102);
+  const yFoldDown = clamp(hw * 0.84, 82, 94);
   opSingleFold(state, steps, [-hw, yFoldDown], [hw, yFoldDown], -1, {
     kind: 'nose_down',
     fold: 'valley',
@@ -1797,7 +1921,7 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
     arrows: [{ kind: 'valley', from: [0, 12], ctrl: [24, yFoldDown * 0.7], to: [0, 2 * yFoldDown - 10] }],
   });
 
-  const yPleatUp = clamp(yFoldDown + 40, yFoldDown + 28, 2 * yFoldDown - 26);
+  const yPleatUp = clamp(Math.max(hw + 6, yFoldDown + 34), hw + 4, 2 * yFoldDown - 26);
   const pleatFilter = (f) => {
     const maxY = Math.max(...f.pts.map((pt) => pt[1]));
     return maxY < 2 * yFoldDown + 4 && f.pts.some((pt) => pt[1] > yPleatUp + 2);
@@ -1813,23 +1937,34 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
     arrows: [{ kind: 'valley', from: [0, 2 * yFoldDown - 6], ctrl: [22, yPleatUp], to: [0, 2 * yPleatUp - 2 * yFoldDown + 6] }],
   });
 
-  // Main wing sweep taper leaving canard ears sticking out cleanly ahead
-  const yNewNose = Math.max(40, 2 * yPleatUp - 2 * yFoldDown);
-  const sweepTan = Math.tan(clamp(90 - Math.max(40, ctx.sweepDeg), 18, 48) * DEG);
-  const yBodyEdge = clamp(yNewNose + hw / sweepTan, yPleatUp + 35, H - 14);
+  // Main wing sweep taper leaving canard ears sticking out cleanly ahead; tucks outer edge to exact target span
+  const keelMm = Math.max(2, p.keel_depth_mm);
+  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + p.winglet_height_mm, hw * 0.62, hw);
   const wingTaperFilter = (f) => f.group !== 'canard_ear';
-  opSymmetricFold(state, steps, [0, yFoldDown], [hw, yBodyEdge], -1, {
+  opSymmetricFold(state, steps, [0, yFoldDown], [xTailEdge, H], -1, {
     kind: 'taper',
     fold: 'valley',
     filterFn: wingTaperFilter,
     title: isTyphoon ? '53° Cropped Delta Taper' : 'Sweep Main Wing Behind Canards',
-    instruction: `Leaving the forward canard ears sticking straight out, fold both outer body corners inward to form the ${Math.round(ctx.sweepDeg)}° swept main wing leading edge.`,
+    instruction: `Leaving the forward canard ears sticking straight out, fold both outer body corners inward to hit ${Math.round(xTailEdge)} mm from center at the tail, forming the ${Math.round(ctx.sweepDeg)}° swept delta edge.`,
     landmark: `${Math.round(ctx.sweepDeg)}° delta`,
     arrows: [
       { kind: 'valley', from: [-hw + 8, yFoldDown + 28], ctrl: [-hw * 0.45, yFoldDown + 40], to: [-12, yPleatUp + 26] },
       { kind: 'valley', from: [hw - 8, yFoldDown + 28], ctrl: [hw * 0.45, yFoldDown + 40], to: [12, yPleatUp + 26] },
     ],
   });
+
+  const maxYAft = Math.max(...state.faces.flatMap((f) => f.pts.map((pt) => pt[1])));
+  if (maxYAft > H + 1.0) {
+    opSingleFold(state, steps, [-hw, H], [hw, H], 1, {
+      kind: 'tuck_te',
+      fold: 'valley',
+      title: 'Tuck Aft Tips Flush',
+      instruction: 'Fold the small pointed tips extending past the bottom trailing edge straight upward so the tail sits flush within the sheet length.',
+      landmark: 'flush TE',
+      arrows: [{ kind: 'valley', from: [0, maxYAft], ctrl: [16, H], to: [0, Math.max(H - 22, 2 * H - maxYAft)] }],
+    });
+  }
 
   opFoldInHalf(state, steps, {
     fold: 'mountain',
@@ -1855,15 +1990,16 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
     });
   }
 
-  opFoldWingsDown(state, steps, Math.max(2, p.keel_depth_mm), {
+  opFoldWingsDown(state, steps, keelMm, {
     title: 'Fold Main Wings Down',
     instruction: `Fold both main wings down along the keel crease, leaving a ${Math.round(p.keel_depth_mm)} mm ventral spine.`,
     landmark: `${Math.round(p.keel_depth_mm)} mm keel`,
   });
 
-  opOpenWings(state, steps, Math.max(2, p.keel_depth_mm), {
+  opOpenWings(state, steps, keelMm, {
     dihedDeg: p.dihedral_deg,
     wingsAlreadyFoldedDown: true,
+    dorsalFinMm: isTyphoon ? 32 : 0,
   }, {
     title: isTyphoon ? 'Open Delta Wings & Tail' : 'Open Canard Glider',
     instruction: `Open both main wings and forward canards level (${p.dihedral_deg.toFixed(1)}° dihedral, ${Math.round(ctx.halfSpanMm * 2)} mm span)${isTyphoon ? ' with the dorsal tail fin standing straight up' : ''}.`,
@@ -1871,7 +2007,7 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(hw - p.keel_depth_mm - p.winglet_height_mm, 24, hw - 6);
+    const xTip = clamp(ctx.halfSpanMm, 24, hw - keelMm - 6);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip, yTop: yPleatUp + 10, yBot: H,
       heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
@@ -1890,7 +2026,7 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
 function buildShuttle(state, steps, p, ctx) {
   const { W, H } = state;
   const hw = W * 0.5;
-  const yFold = clamp(ctx.effNoseRatio * H, 74, 112);
+  const yFold = clamp(H - ctx.lengthMm, 62, Math.min(hw * 0.92, H * 0.42));
 
   opFoldUnfold(state, steps, [{ p0: [0, 0], p1: [0, H], fold: 'valley' }], {
     kind: 'center',
@@ -1983,11 +2119,30 @@ function buildShuttle(state, steps, p, ctx) {
   opOpenWings(state, steps, Math.max(2, p.keel_depth_mm), {
     dihedDeg: p.dihedral_deg,
     wingsAlreadyFoldedDown: true,
+    dorsalFinMm: 36,
   }, {
     title: 'Open Orbiter Wings',
     instruction: `Open both wings to ${p.dihedral_deg.toFixed(1)}° dihedral (${Math.round(ctx.halfSpanMm * 2)} mm span) while keeping the reverse-folded vertical tail centered upright.`,
     landmark: `${Math.round(ctx.halfSpanMm * 2)} mm span`,
   });
+
+  const spareHalfW = hw - Math.max(2, p.keel_depth_mm) - ctx.halfSpanMm;
+  const boxH = clamp(spareHalfW * 0.5, 0, 12);
+  if (boxH >= 4) {
+    opWingletOrPleatStep(state, steps, {
+      xFoldR: clamp(ctx.halfSpanMm * 0.22, 11, 16),
+      yTop: yFold,
+      yBot: H,
+      heightMm: boxH,
+      cantDeg: 0,
+      isPleat: true,
+      pleatStyle: 'payload_box',
+      isInboard: false,
+      title: 'Pleat 3D Dorsal Payload Bay',
+      instruction: `Along each side of the centerline, fold a ${Math.round(boxH)} mm vertical Z-pleat upward and back out so the spare width raises the Space Shuttle's boxy dorsal payload bay with zero scissors or glue.`,
+      landmark: `${Math.round(boxH)} mm payload bay`,
+    });
+  }
 
   if (Math.abs(p.elevator_deg) > 0.3 || Math.abs(p.camber_pct) > 0.3) {
     opTrimReflex(state, steps, { elevDeg: p.elevator_deg, camberPct: p.camber_pct });
@@ -2044,6 +2199,18 @@ function buildConcorde(state, steps, p, ctx) {
     ],
   });
 
+  const maxYAft = Math.max(...state.faces.flatMap((f) => f.pts.map((pt) => pt[1])));
+  if (maxYAft > H + 0.5) {
+    opSingleFold(state, steps, [-hw, H], [hw, H], 1, {
+      kind: 'tuck_te',
+      fold: 'valley',
+      title: 'Tuck Aft Tips Flush',
+      instruction: 'Fold the small pointed tips extending past the bottom trailing edge straight upward so the tail sits flush within the sheet length.',
+      landmark: 'flush TE',
+      arrows: [{ kind: 'valley', from: [0, maxYAft], ctrl: [16, H], to: [0, Math.max(H - 22, 2 * H - maxYAft)] }],
+    });
+  }
+
   opFoldInHalf(state, steps, {
     fold: 'valley',
     title: 'Valley-Fold in Half',
@@ -2077,6 +2244,7 @@ function buildConcorde(state, steps, p, ctx) {
     dihedDeg: p.dihedral_deg,
     wingsAlreadyFoldedDown: true,
     noseTipDroop: true,
+    dorsalFinMm: 28,
   }, {
     title: 'Open Concorde Delta Wings',
     instruction: `Open both delta wings to ${p.dihedral_deg.toFixed(1)}° dihedral (${Math.round(ctx.halfSpanMm * 2)} mm span) with the dorsal fin centered upright.`,
@@ -2239,10 +2407,10 @@ function buildF117(state, steps, p, ctx) {
   const xA = keelMm + halfSpanMm * 0.24;
   const xB = keelMm + halfSpanMm * 0.62;
   const xC = keelMm + halfSpanMm;
-  const yTe0 = clamp(H - 12, 180, H);
-  const yTeA = clamp(yTe0 - 44 * saw, 150, H - 14);
-  const yTeB = clamp(yTe0 - 4, 180, H);
-  const yTeC = clamp(yTe0 - 16 * saw, 165, H - 8);
+  const yTe0 = clamp(ctx.lengthMm + 13, 192, H - 6);
+  const yTeA = clamp(yTe0 - 44 * saw, 145, yTe0 - 12);
+  const yTeB = yTe0 - 4;
+  const yTeC = clamp(yTe0 - 16 * saw, 155, yTe0 - 6);
   const yLeA = Math.min(yTeA - 22, (xA - keelMm) * tanS);
   const yLeB = Math.min(yTeB - 22, (xB - keelMm) * tanS);
   const yLeC = Math.min(yTeC - 16, (xC - keelMm) * tanS);
@@ -2282,8 +2450,21 @@ function buildF117(state, steps, p, ctx) {
     landmark: `${p.dihedral_deg.toFixed(1)}° dihedral`,
   });
 
+  const cosD = Math.cos(p.dihedral_deg * DEG);
+  const yNoseTop = Math.min(...state.faces.flatMap((f) => f.pts.map((pt) => pt[1])));
+  opConicalDorsalRidge(state, steps, {
+    yApex: yNoseTop,
+    xShoulderR: (xA - keelMm) * cosD,
+    yShoulder: yTeA,
+    ySpineEnd: yTe0,
+    heightMm: 14,
+    style: 'pyramid',
+    title: 'Shape 3D Faceted Stealth Pyramid',
+    instruction: 'Crease the centerline spine upward as a mountain ridge and pinch the two side chine lines down as valley folds so the flat arrow wing lifts into a ~14 mm triangular F-117A stealth pyramid (zero glue or cuts).',
+    landmark: '~14 mm pyramid ridge',
+  });
+
   if (keepVTailTab) {
-    const cosD = Math.cos(p.dihedral_deg * DEG);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xA - keelMm,
       yTop: Math.max(120, yTeA - 42),
@@ -2330,7 +2511,7 @@ function buildF22(state, steps, p, ctx) {
     ],
   });
 
-  const yFold = clamp(ctx.effNoseRatio * H, 76, 124);
+  const yFold = clamp(H - ctx.lengthMm - 20, 32, hw * 0.82);
   opSingleFold(state, steps, [-hw, yFold], [hw, yFold], -1, {
     kind: 'nose_down',
     fold: 'valley',
@@ -2367,15 +2548,16 @@ function buildF22(state, steps, p, ctx) {
 
   // Cut main clipped-diamond wing + aft horizontal stabilators cleanly from stacked half
   const yStart = yFold;
+  const L = H - yFold;
   const xIn = keelMm + halfSpanMm * 0.24;
   const xTip = keelMm + halfSpanMm;
-  const yWLeIn = yStart + 36;
+  const yWLeIn = yStart + L * 0.22;
   const yWLeTip = yWLeIn + (xTip - xIn) * Math.tan(Math.max(24, ctx.sweepDeg) * DEG);
-  const yWTeIn = Math.min(H - 54, yStart + 114);
+  const yWTeIn = Math.min(H - 52, yStart + L * 0.72);
   const yWTeTip = Math.min(yWTeIn - 2, Math.max(yWLeTip + 18, yWTeIn - (xTip - xIn) * Math.tan(17 * DEG)));
   const xStOut = keelMm + halfSpanMm * 0.64;
   const yStLeIn = yWTeIn + 18;
-  const yStTe = Math.min(H - 2, yStLeIn + 32);
+  const yStTe = Math.min(H - 2, yStart + L * 0.99);
   const yStLeOut = Math.min(yStTe - 4, yStLeIn + (xStOut - xIn) * Math.tan(38 * DEG));
   const keepTwinTab = p.winglet_height_mm > 2;
 
@@ -2462,7 +2644,7 @@ function buildX29(state, steps, p, ctx) {
     ],
   });
 
-  const yEdge = clamp(hw / Math.tan(26 * DEG), hw * 1.4, H - 14);
+  const yEdge = clamp(hw / Math.tan(30 * DEG), hw * 1.15, H - 18);
   opSymmetricFold(state, steps, [0, 0], [hw, yEdge], -1, {
     kind: 'taper',
     fold: 'valley',
@@ -2504,23 +2686,28 @@ function buildX29(state, steps, p, ctx) {
     landmark: `${Math.round(p.keel_depth_mm)} mm keel`,
   });
 
-  // Cut exact -30 deg forward-swept wing + close-coupled forward canard + aft strake
+  // Cut exact -30 deg forward-swept wing + close-coupled forward canard + aft strake matched to Wind Tunnel L
+  const L = ctx.lengthMm;
+  const yNose = clamp(H - L - 28, 12, 34);
   const xRoot = keelMm + 10;
   const xCanTip = keelMm + halfSpanMm * 0.34;
   const xTip = keelMm + halfSpanMm;
-  const yCanLeIn = 58, yCanTeIn = 90;
-  const yCanLeOut = 72, yCanTeOut = 92;
-  const yWLeRoot = 132;
+  const yCanLeIn = yNose + L * 0.24;
+  const yCanTeIn = yNose + L * 0.38;
+  const yCanLeOut = yNose + L * 0.30;
+  const yCanTeOut = yNose + L * 0.39;
+  const yWLeRoot = yNose + L * 0.54;
   const tanFwd = Math.tan(Math.min(-10, ctx.sweepDeg) * DEG); // negative!
-  const yWLeTip = Math.max(96, yWLeRoot + (xTip - xRoot) * tanFwd);
-  const yWTeRoot = 192;
-  const yWTeTip = Math.max(yWLeTip + 24, yWTeRoot + (xTip - xRoot) * tanFwd * 1.15);
+  const yWLeTip = Math.max(yCanTeOut + 12, yWLeRoot + (xTip - xRoot) * tanFwd);
+  const yWTeRoot = Math.min(H - 36, yWLeRoot + L * 0.25);
+  const yWTeTip = Math.max(yWLeTip + 22, yWTeRoot + (xTip - xRoot) * tanFwd * 1.12);
   const xStrakeOut = keelMm + halfSpanMm * 0.30;
-  const yStrakeLe = 198, yStrakeTe = H - 8;
+  const yStrakeLe = Math.min(H - 26, yWTeRoot + 6);
+  const yStrakeTe = Math.min(H - 2, yNose + L);
 
   const mapW = (x, y) => [2 * keelMm - x, y];
   const keptRegions = [
-    { group: 'wing', poly: [mapW(0, 0), mapW(xRoot, yCanLeIn), mapW(xRoot, yStrakeTe), mapW(0, yStrakeTe)] },
+    { group: 'wing', poly: [mapW(0, yNose), mapW(xRoot, yCanLeIn), mapW(xRoot, yStrakeTe), mapW(0, yStrakeTe)] },
     { group: 'wing', poly: [mapW(xRoot, yCanLeIn), mapW(xCanTip, yCanLeOut), mapW(xCanTip, yCanTeOut), mapW(xRoot, yCanTeIn)] },
     { group: 'wing', poly: [mapW(xRoot, yWLeRoot), mapW(xTip, yWLeTip), mapW(xTip, yWTeTip), mapW(xRoot, yWTeRoot)] },
     { group: 'wing', poly: [mapW(xRoot, yStrakeLe), mapW(xStrakeOut, yStrakeLe + 4), mapW(xStrakeOut, yStrakeTe), mapW(xRoot, yStrakeTe)] },
@@ -2539,6 +2726,7 @@ function buildX29(state, steps, p, ctx) {
   opOpenWings(state, steps, keelMm, {
     dihedDeg: p.dihedral_deg,
     wingsAlreadyFoldedDown: true,
+    dorsalFinMm: 32,
   }, {
     title: 'Open Forward-Swept Wings',
     instruction: `Open both forward-swept wings, canards, and aft strakes to ${p.dihedral_deg.toFixed(1)}° dihedral (${Math.round(halfSpanMm * 2)} mm span) with the dorsal fin upright.`,
@@ -2755,14 +2943,115 @@ function drawScissorGlyph(cx, cy, color) {
   </g>`;
 }
 
+function renderFrontProfileInset(fp, bFp, aFp, W, yDiv, H, pal) {
+  let out = `<line x1="16" y1="${yDiv}" x2="${W - 16}" y2="${yDiv}" stroke="${pal.muted}" stroke-opacity="0.28" stroke-width="1"/>`;
+  out += `<text x="${W * 0.5}" y="${yDiv + 11}" text-anchor="middle" fill="${pal.muted}" font-size="8" font-family="monospace">FRONT PROFILE</text>`;
+  if (!fp) {
+    out += `<text x="${W * 0.5}" y="${yDiv + 34}" text-anchor="middle" fill="${pal.muted}" fill-opacity="0.7" font-size="8" font-family="monospace">(folded flat)</text>`;
+    return out;
+  }
+
+  const profiles = [bFp, aFp].filter(Boolean);
+  const maxHalf = Math.max(40, ...profiles.map((p) => p.halfSpanMm)) + 8;
+  let maxUp = 8;
+  let maxDn = 4;
+  for (const p of profiles) {
+    const tipZ = p.halfSpanMm * Math.tan((p.dihedDeg || 0) * DEG);
+    if (tipZ > maxUp) maxUp = tipZ;
+    if (-tipZ > maxDn) maxDn = -tipZ;
+    if (p.keelMm > maxDn) maxDn = p.keelMm;
+    if (p.dorsalFinMm > maxUp) maxUp = p.dorsalFinMm + (p.dorsalRidge ? p.dorsalRidge.heightMm * 0.4 : 0);
+    if (p.dorsalRidge && p.dorsalRidge.heightMm > maxUp) maxUp = p.dorsalRidge.heightMm;
+    if (p.winglets) {
+      const wz = p.winglets.xMm * Math.tan((p.dihedDeg || 0) * DEG);
+      const wh = p.winglets.heightMm * Math.cos((p.winglets.cantDeg || 0) * DEG);
+      if (wz + wh > maxUp) maxUp = wz + wh;
+    }
+  }
+
+  const bandTop = yDiv + 17;
+  const bandBot = H - 7;
+  const bandH = bandBot - bandTop;
+  const xScale = Math.min((W - 44) / (2 * maxHalf), 1.35);
+  const yScale = Math.min(bandH / Math.max(18, maxUp + maxDn), 1.15);
+  const cx = W * 0.5;
+  const y0 = bandTop + maxUp * yScale + 0.5 * (bandH - (maxUp + maxDn) * yScale);
+  const tanD = Math.tan((fp.dihedDeg || 0) * DEG);
+  const px = (x) => cx + x * xScale;
+  const py = (z) => y0 - z * yScale;
+
+  // Ventral V-keel
+  if (fp.keelMm > 0.5) {
+    out += `<polyline points="${px(-1.5).toFixed(1)},${py(0).toFixed(1)} ${cx.toFixed(1)},${py(-fp.keelMm).toFixed(1)} ${px(1.5).toFixed(1)},${py(0).toFixed(1)}" fill="none" stroke="${pal.muted}" stroke-width="1.6" stroke-linejoin="round"/>`;
+  }
+
+  // Main wing span line with dihedral
+  const tipZ = fp.halfSpanMm * tanD;
+  out += `<line x1="${px(-fp.halfSpanMm).toFixed(1)}" y1="${py(tipZ).toFixed(1)}" x2="${px(0).toFixed(1)}" y2="${py(0).toFixed(1)}" stroke="${pal.paperStroke}" stroke-width="2.1" stroke-linecap="round"/>`;
+  out += `<line x1="${px(0).toFixed(1)}" y1="${py(0).toFixed(1)}" x2="${px(fp.halfSpanMm).toFixed(1)}" y2="${py(tipZ).toFixed(1)}" stroke="${pal.paperStroke}" stroke-width="2.1" stroke-linecap="round"/>`;
+
+  // Dorsal volumetric ridge (B-2 canopy tent, F-117 pyramid, Shuttle payload box)
+  let ridgeLabel = '';
+  if (fp.dorsalRidge && fp.dorsalRidge.heightMm > 0.5) {
+    const hw = Math.min(fp.dorsalRidge.halfW, fp.halfSpanMm * 0.65);
+    const rz = hw * tanD;
+    const rh = fp.dorsalRidge.heightMm;
+    if (fp.dorsalRidge.style === 'box') {
+      const boxPts = [
+        `${px(-hw).toFixed(1)},${py(rz).toFixed(1)}`,
+        `${px(-hw).toFixed(1)},${py(rz + rh).toFixed(1)}`,
+        `${px(hw).toFixed(1)},${py(rz + rh).toFixed(1)}`,
+        `${px(hw).toFixed(1)},${py(rz).toFixed(1)}`,
+      ].join(' ');
+      out += `<polygon points="${boxPts}" fill="${pal.paperBack}" fill-opacity="0.92" stroke="${pal.primary}" stroke-width="1.6" stroke-linejoin="round"/>`;
+    } else {
+      const triPts = [
+        `${px(-hw).toFixed(1)},${py(rz).toFixed(1)}`,
+        `${cx.toFixed(1)},${py(rh).toFixed(1)}`,
+        `${px(hw).toFixed(1)},${py(rz).toFixed(1)}`,
+      ].join(' ');
+      out += `<polygon points="${triPts}" fill="${pal.paperBack}" fill-opacity="0.92" stroke="${pal.fail}" stroke-width="1.6" stroke-linejoin="round"/>`;
+    }
+    ridgeLabel = `~${Math.round(rh)} mm`;
+  }
+
+  // Upright dorsal vertical tail fin (Shuttle, Concorde, Eurofighter, X-29)
+  if (fp.dorsalFinMm > 1) {
+    const finBaseZ = fp.dorsalRidge && fp.dorsalRidge.style === 'box' ? fp.dorsalRidge.heightMm * 0.55 : 0;
+    const finTopZ = Math.min(maxUp, finBaseZ + fp.dorsalFinMm);
+    out += `<line x1="${cx.toFixed(1)}" y1="${py(finBaseZ).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${py(finTopZ).toFixed(1)}" stroke="${pal.warn}" stroke-width="2.3" stroke-linecap="round"/>`;
+  }
+
+  // Wingtip winglets, mid-wing Z-pleat nacelles/rudders, or inboard V-tails/twin tails
+  if (fp.winglets && fp.winglets.heightMm > 1) {
+    const wx = fp.winglets.xMm;
+    const wz = wx * tanD;
+    const cantR = (fp.winglets.cantDeg || 0) * DEG;
+    const wh = fp.winglets.heightMm;
+    const dx = wh * Math.sin(cantR);
+    const dz = wh * Math.cos(cantR);
+    out += `<line x1="${px(wx).toFixed(1)}" y1="${py(wz).toFixed(1)}" x2="${px(wx + dx).toFixed(1)}" y2="${py(wz + dz).toFixed(1)}" stroke="${pal.primary}" stroke-width="2.0" stroke-linecap="round"/>`;
+    out += `<line x1="${px(-wx).toFixed(1)}" y1="${py(wz).toFixed(1)}" x2="${px(-wx - dx).toFixed(1)}" y2="${py(wz + dz).toFixed(1)}" stroke="${pal.primary}" stroke-width="2.0" stroke-linecap="round"/>`;
+  }
+
+  if (ridgeLabel) {
+    out += `<text x="${W - 14}" y="${yDiv + 11}" text-anchor="end" fill="${pal.fail}" font-size="7.5" font-family="monospace">${ridgeLabel}</text>`;
+  }
+  return out;
+}
+
 /**
  * Render an exact simulated SVG diagram for a step's 'before' or 'after' state.
  * Both phases share one common scale box so paper size never jumps between Before and After.
  */
 export function renderSimulatedStepSvg(stepObj, phase, pal) {
   const W = 230;
-  const H = 260;
+  const H = 268;
   const state = phase === 'before' ? stepObj.beforeState : stepObj.afterState;
+  const bFp = stepObj.beforeState.frontProfile || null;
+  const aFp = stepObj.afterState.frontProfile || null;
+  const hasFront = Boolean(bFp || aFp);
+
   const b1 = computeStateBounds(stepObj.beforeState);
   const b2 = computeStateBounds(stepObj.afterState);
   const minX = Math.min(b1.minX, b2.minX);
@@ -2773,8 +3062,8 @@ export function renderSimulatedStepSvg(stepObj, phase, pal) {
   const spanX = Math.max(40, maxX - minX);
   const spanY = Math.max(40, maxY - minY);
   const padX = 24;
-  const padTop = 26;
-  const padBot = 20;
+  const padTop = 24;
+  const padBot = hasFront ? 64 : 20;
   const scale = Math.min((W - padX * 2) / spanX, (H - padTop - padBot) / spanY);
   const cxW = 0.5 * (minX + maxX);
   const cyW = 0.5 * (minY + maxY);
@@ -2849,6 +3138,19 @@ export function renderSimulatedStepSvg(stepObj, phase, pal) {
     }
   }
 
+  // Highlight raised conical dorsal canopy / stealth pyramid ridge when formed
+  if (state.dorsalRidgeOverlay) {
+    const { yApex, xShoulderR, yShoulder, ySpineEnd } = state.dorsalRidgeOverlay;
+    const ridgePoly = [
+      `${tx(0).toFixed(1)},${ty(yApex).toFixed(1)}`,
+      `${tx(xShoulderR).toFixed(1)},${ty(yShoulder).toFixed(1)}`,
+      `${tx(0).toFixed(1)},${ty(ySpineEnd).toFixed(1)}`,
+      `${tx(-xShoulderR).toFixed(1)},${ty(yShoulder).toFixed(1)}`,
+    ].join(' ');
+    body += `<polygon points="${ridgePoly}" fill="${pal.fail}" fill-opacity="0.14" stroke="${pal.primary}" stroke-opacity="0.65" stroke-width="1.15" stroke-dasharray="4 2" stroke-linejoin="round"/>`;
+    body += `<line x1="${tx(0).toFixed(1)}" y1="${ty(yApex).toFixed(1)}" x2="${tx(0).toFixed(1)}" y2="${ty(ySpineEnd).toFixed(1)}" stroke="${pal.fail}" stroke-width="1.75" stroke-dasharray="7 2.5 1.8 2.5" stroke-linecap="round"/>`;
+  }
+
   // Highlight reflexed / flapped trailing edges on After state of trim step
   if (phase === 'after' && state.reflexEdges && state.reflexEdges.length > 0) {
     for (const e of state.reflexEdges) {
@@ -2898,5 +3200,6 @@ export function renderSimulatedStepSvg(stepObj, phase, pal) {
     }
   }
 
-  return `<svg viewBox="0 0 ${W} ${H}" class="w-full max-w-[260px] h-auto" role="img" aria-label="${phase} step ${stepObj.step}">${defs}${hud}<g filter="url(#sh-${idTag})">${body}</g>${overlay}</svg>`;
+  const frontInset = hasFront ? renderFrontProfileInset(state.frontProfile, bFp, aFp, W, 208, H, pal) : '';
+  return `<svg viewBox="0 0 ${W} ${H}" class="w-full max-w-[260px] h-auto" role="img" aria-label="${phase} step ${stepObj.step}">${defs}${hud}<g filter="url(#sh-${idTag})">${body}</g>${overlay}${frontInset}</svg>`;
 }

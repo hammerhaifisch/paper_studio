@@ -4,9 +4,9 @@
  * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-01';
-import { DEG } from './config.js?v=20261229-01';
-import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-01';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-02';
+import { DEG } from './config.js?v=20261229-02';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-02';
 
 export class StudioWebGL {
   constructor(canvas) {

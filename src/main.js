@@ -3,10 +3,11 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-01';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-02';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
+  DEFAULT_SHEET_ID,
   DEFAULT_STUDIO_ORBIT,
   DEG,
   getMaterial,
@@ -17,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261229-01';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-01';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-01';
+} from './config.js?v=20261229-02';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-02';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-02';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -28,9 +29,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261229-01';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-01';
-import { renderSimulationGuide } from './guide.js?v=20261229-01';
+} from './renderer3d.js?v=20261229-02';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-02';
+import { renderSimulationGuide } from './guide.js?v=20261229-02';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -101,7 +102,7 @@ const DEFAULT_PRESET = getPreset('b2_spirit');
 let activePresetId = DEFAULT_PRESET.id;
 let spec = {
   mode: DEFAULT_PRESET.mode,
-  paper: { sheet: 'a4', material: DEFAULT_PRESET.mat },
+  paper: { sheet: DEFAULT_SHEET_ID, material: DEFAULT_PRESET.mat },
   origami: { ...DEFAULT_PRESET.origami },
   sandbox: DEFAULT_PRESET.sandbox ? { ...DEFAULT_PRESET.sandbox } : null,
 };
@@ -652,7 +653,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261229-01', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-02', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {
