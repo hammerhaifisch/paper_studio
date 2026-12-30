@@ -945,12 +945,13 @@ test('repository copy, origami instructions, defaults, and force opacity stay cl
     assert.ok(Number(m[1]) <= 0.5, `${name} alpha ${m[1]} should be <= 0.5`);
   }
 
-  // Cache-busting version must be uniform (zero stale 20261229-04, -05, -06, or -07)
+  // Cache-busting version must be uniform (zero stale 20261229-04 through -08)
   for (const [fp, content] of codeTexts) {
     assert.equal(content.includes('?v=20261229-04'), false, `${fp} has stale cache-bust query 20261229-04`);
     assert.equal(content.includes('?v=20261229-05'), false, `${fp} has stale cache-bust query 20261229-05`);
     assert.equal(content.includes('?v=20261229-06'), false, `${fp} has stale cache-bust query 20261229-06`);
     assert.equal(content.includes('?v=20261229-07'), false, `${fp} has stale cache-bust query 20261229-07`);
+    assert.equal(content.includes('?v=20261229-08'), false, `${fp} has stale cache-bust query 20261229-08`);
   }
 });
 

@@ -4,10 +4,10 @@
  * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, pitchBodyXZToWindXZ, projectWorld, sc3 } from './math.js?v=20261229-08';
-import { clampTunnelAlphaDeg, DEG } from './config.js?v=20261229-08';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261229-08';
-import { sliceAirframeAtSpan } from './physics.js?v=20261229-08';
+import { add3, clamp, pitchBodyXZToWindXZ, projectWorld, sc3 } from './math.js?v=20261229-09';
+import { clampTunnelAlphaDeg, DEG } from './config.js?v=20261229-09';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261229-09';
+import { sliceAirframeAtSpan } from './physics.js?v=20261229-09';
 
 function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -229,7 +229,7 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     zSpanEnvelope = Math.max(zSpanEnvelope, zHi - zLo);
   }
 
-  const leftMargin = compact ? 52 : 76;
+  const leftMargin = compact ? 38 : 54;
   const rightMargin = compact ? 38 : 54;
   const topPad = 12;
   const barY = h - 10;
@@ -255,7 +255,7 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const zoneLeft = pivPxX + xtMin * pxPerM;
   const zoneRight = pivPxX + xtMax * pxPerM;
 
-  const xStartPx = compact ? 42 : 56;
+  const xStartPx = 14;
   const xEndPx = w - 14;
   const xStart = (xStartPx - cx) / chLen;
   const xEnd = (xEndPx - cx) / chLen;
@@ -380,7 +380,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
 
   const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct });
   const {
-    compact, cx, cy, pivPxY, chLen, zoneLeft, zoneRight, lePx, tePx,
+    compact, cx, cy, chLen, zoneLeft, zoneRight, lePx, tePx,
     chordMm, qtrPt, alphaDeg, effElevDeg, layersAt, bodyAlpha,
     upperPts, lowerPts, seamPts, centerlinePolys, secondaryPolys,
     streamlines, flow,
@@ -391,7 +391,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   const cStr = `${Math.round(chordMm)} mm`;
   const metaTxt = w < 460
     ? `${slicePct}% · c ${cStr} · ${layersAt}× · α ${aStr} · TE ${teStr}`
-    : `${slicePct}% · c ${cStr} · ${layersAt}× · V∞ ${wtSpeed.toFixed(1)} m/s · α ${aStr} · TE ${teStr} · CL ${ir.tunnel.cl.toFixed(2)}`;
+    : `${slicePct}% · c ${cStr} · ${layersAt}× · α ${aStr} · TE ${teStr} · CL ${ir.tunnel.cl.toFixed(2)}`;
   if (metaEl && metaTxt !== lastSliceMetaTxt) {
     lastSliceMetaTxt = metaTxt;
     metaEl.textContent = metaTxt;
@@ -446,17 +446,6 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   ctx.textAlign = 'left';
   ctx.fillText('TAIL', zoneRight + 6, barY + 3);
   ctx.restore();
-
-  // Horizontal incoming freestream arrows V∞
-  const inX = 12;
-  const inMidY = clamp(pivPxY, 44, barY - 36);
-  const dyList = compact ? [-22, 0, 22] : [-30, 0, 30];
-  for (const dy of dyList) {
-    drawArrow2D(ctx, inX, inMidY + dy, inX + (compact ? 20 : 30), inMidY + dy, pal.flowAccent, 1.4, 4.8);
-  }
-  ctx.fillStyle = pal.flowAccent;
-  ctx.font = '600 12px monospace';
-  ctx.fillText('V∞', inX + 2, inMidY - (compact ? 30 : 39));
 
   // Smooth adaptive RK4 streamlines colored and paced by exact local Bernoulli speed V/V∞
   if (showFlow) {

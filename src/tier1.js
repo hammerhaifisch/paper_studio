@@ -6,11 +6,11 @@
  * Shared directly by the background Web Worker (`solver.worker.js`) and Node unit tests.
  */
 
-import { clamp } from './math.js?v=20261229-08';
-import { clampTunnelAlphaDeg, clampTunnelSpeed, DEG, NU } from './config.js?v=20261229-08';
-import { compileAirframe, evaluateAll } from './physics.js?v=20261229-08';
-import { solveVlm3D } from './vlm3d.js?v=20261229-08';
-import { solveViscousSection } from './viscous2d.js?v=20261229-08';
+import { clamp } from './math.js?v=20261229-09';
+import { clampTunnelAlphaDeg, clampTunnelSpeed, DEG, NU } from './config.js?v=20261229-09';
+import { compileAirframe, evaluateAll } from './physics.js?v=20261229-09';
+import { solveVlm3D } from './vlm3d.js?v=20261229-09';
+import { solveViscousSection } from './viscous2d.js?v=20261229-09';
 
 /**
  * Execute the complete Tier-1 aerodynamics and 6-chamber flight bench evaluation.

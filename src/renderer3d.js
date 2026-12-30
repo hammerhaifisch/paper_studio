@@ -4,9 +4,9 @@
  * stress contour isolines, speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, pitchBodyToWindGL, sc3, sub3, unit3 } from './math.js?v=20261229-08';
-import { clampTunnelAlphaDeg, DEG } from './config.js?v=20261229-08';
-import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-08';
+import { add3, clamp, cross3, norm3, pitchBodyToWindGL, sc3, sub3, unit3 } from './math.js?v=20261229-09';
+import { clampTunnelAlphaDeg, DEG } from './config.js?v=20261229-09';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-09';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -567,7 +567,7 @@ function buildPitchedEnvelope(polySets, toPt) {
   };
 }
 
-/** Build the 3D wind-tunnel test section frame, horizontal V∞ inlet arrows, speed-mapped airflow, force arrows, and active slice cut. */
+/** Build the 3D wind-tunnel test section frame, speed-mapped airflow, force arrows, and active slice cut. */
 export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, showFlow, showForces, showSlice, simTime }) {
   const tris = [];
   const lines = [];
@@ -597,12 +597,6 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
   for (let i = 0; i <= 6; i++) {
     const xf = wx0 + (i / 6) * (wx1 - wx0);
     pushLine(lines, [xf, wz0, wy0], [xf, wz0, wy1], [0.46, 0.53, 0.64, 0.12]);
-  }
-
-  // Subtle horizontal V∞ inlet guide arrows on the upstream face (x = wx1)
-  const inletCol = [0.24, 0.66, 0.90, 0.40];
-  for (const zf of [-hs * 0.65, 0, hs * 0.65]) {
-    pushArrow(tris, [wx1 + 0.028, 0, zf], [wx1 - 0.006, 0, zf], 0.0012, inletCol);
   }
 
   // Horizontal-V∞ speed-mapped volumetric streamlines and wingtip vortices around the pitched aircraft

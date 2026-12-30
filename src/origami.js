@@ -3,9 +3,9 @@
  * simulated step diagram adapter (Master Crease Map + exact Before/After states).
  */
 
-import { clamp } from './math.js?v=20261229-08';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-08';
-import { FOLD_META, renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-08';
+import { clamp } from './math.js?v=20261229-09';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-09';
+import { FOLD_META, renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-09';
 export { FOLD_META };
 
 const LANDMARKS = Object.freeze([

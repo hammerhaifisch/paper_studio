@@ -3,7 +3,7 @@
  * 3-column Origami view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, m4PitchGL, pitchBodyToWindGL, projectWorld, sc3 } from './math.js?v=20261229-08';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, m4PitchGL, pitchBodyToWindGL, projectWorld, sc3 } from './math.js?v=20261229-09';
 import {
   CHAMBER_IDS,
   clampTunnelAlphaDeg,
@@ -20,9 +20,9 @@ import {
   SANDBOX_SLIDERS,
   SHEETS,
   TUNNEL_BOUNDS,
-} from './config.js?v=20261229-08';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-08';
-import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-08';
+} from './config.js?v=20261229-09';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-09';
+import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-09';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -32,9 +32,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261229-08';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-08';
-import { renderSimulationGuide } from './guide.js?v=20261229-08';
+} from './renderer3d.js?v=20261229-09';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-09';
+import { renderSimulationGuide } from './guide.js?v=20261229-09';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -684,7 +684,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261229-08', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-09', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {
