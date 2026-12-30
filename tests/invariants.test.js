@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DEFAULT_SHEET_ID, DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS } from '../src/config.js';
-import { applyCoachFix, compileAirframe, evaluateAll } from '../src/physics.js';
+import { DEFAULT_SHEET_ID, DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS, TUNNEL_BOUNDS } from '../src/config.js';
+import { m4FromFrdPose, m4PitchGL, pitchBodyToWindGL, pitchBodyXZToWindXZ, qFromEuler } from '../src/math.js';
+import { applyCoachFix, compileAirframe, evaluateAll, sliceAirframeAtSpan } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
 import { simulateOrigamiBlueprint, verifyOrigamiSimulation } from '../src/origami_sim.js';
-import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays } from '../src/renderer3d.js';
+import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays, evalWingFlexZ } from '../src/renderer3d.js';
 import { computeAirfoilSliceGeometry } from '../src/slice2d.js';
 import { solveVlm3D } from '../src/vlm3d.js';
 import { solveViscousSection } from '../src/viscous2d.js';
@@ -944,10 +945,159 @@ test('repository copy, origami instructions, defaults, and force opacity stay cl
     assert.ok(Number(m[1]) <= 0.5, `${name} alpha ${m[1]} should be <= 0.5`);
   }
 
-  // Cache-busting version must be uniform (zero stale 20261229-04, -05, or -06)
+  // Cache-busting version must be uniform (zero stale 20261229-04, -05, -06, or -07)
   for (const [fp, content] of codeTexts) {
     assert.equal(content.includes('?v=20261229-04'), false, `${fp} has stale cache-bust query 20261229-04`);
     assert.equal(content.includes('?v=20261229-05'), false, `${fp} has stale cache-bust query 20261229-05`);
     assert.equal(content.includes('?v=20261229-06'), false, `${fp} has stale cache-bust query 20261229-06`);
+    assert.equal(content.includes('?v=20261229-07'), false, `${fp} has stale cache-bust query 20261229-07`);
   }
+});
+
+test('Wind Tunnel and Airfoil share one exact pitch (alpha) convention, bounds, streamlines, and force sign', () => {
+  // 1. Verify HTML slider bounds match TUNNEL_BOUNDS SSOT
+  const html = fs.readFileSync('index.html', 'utf8');
+  const checkSliderAttrs = (id, b) => {
+    const m = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`));
+    assert.ok(m, `Missing #${id} in index.html`);
+    const tag = m[0];
+    assert.equal(Number(tag.match(/min="([^"]+)"/)?.[1]), b.min, `#${id} min must match TUNNEL_BOUNDS`);
+    assert.equal(Number(tag.match(/max="([^"]+)"/)?.[1]), b.max, `#${id} max must match TUNNEL_BOUNDS`);
+    assert.equal(Number(tag.match(/step="([^"]+)"/)?.[1]), b.step, `#${id} step must match TUNNEL_BOUNDS`);
+    assert.equal(Number(tag.match(/value="([^"]+)"/)?.[1]), b.default, `#${id} value must match TUNNEL_BOUNDS`);
+  };
+  checkSliderAttrs('wt-speed', TUNNEL_BOUNDS.speedMs);
+  checkSliderAttrs('wt-alpha', TUNNEL_BOUNDS.alphaDeg);
+  checkSliderAttrs('wt-slice', TUNNEL_BOUNDS.slicePct);
+
+  // 2. Verify m4PitchGL, pitchBodyToWindGL, pitchBodyXZToWindXZ, and FRD quaternion pose agree exactly
+  const mulM4 = (m, p) => [
+    m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+  ];
+  for (const deg of [-6, 0, 7, 20, 26]) {
+    const rad = deg * DEG;
+    const mPitch = m4PitchGL(rad);
+    const mQuat = m4FromFrdPose([0, 0, 0], qFromEuler(0, rad, 0), 1);
+    for (let i = 0; i < 16; i++) {
+      assert.ok(Math.abs(mPitch[i] - mQuat[i]) < 1e-6, `m4PitchGL vs m4FromFrdPose mismatch at deg=${deg}, i=${i}`);
+    }
+    const samplePts = [[0.12, 0.02, 0.05], [-0.08, -0.01, -0.04]];
+    for (const p of samplePts) {
+      const viaMat = mulM4(mPitch, p);
+      const viaVec = pitchBodyToWindGL(p, rad);
+      const via2d = pitchBodyXZToWindXZ(-p[0], p[1], rad);
+      for (let k = 0; k < 3; k++) {
+        assert.ok(Math.abs(viaMat[k] - viaVec[k]) < 1e-6, `pitchBodyToWindGL mismatch at deg=${deg}`);
+      }
+      assert.ok(Math.abs(-via2d[0] - viaVec[0]) < 1e-6 && Math.abs(via2d[1] - viaVec[1]) < 1e-6, `pitchBodyXZToWindXZ mismatch at deg=${deg}`);
+    }
+    if (deg > 0) {
+      assert.ok(pitchBodyToWindGL([1, 0, 0], rad)[1] > 0, `Positive α=${deg}° must pitch nose (+X_GL) UP (+Y_GL)`);
+      assert.ok(pitchBodyToWindGL([-1, 0, 0], rad)[1] < 0, `Positive α=${deg}° must pitch tail (-X_GL) DOWN (-Y_GL)`);
+    } else if (deg < 0) {
+      assert.ok(pitchBodyToWindGL([1, 0, 0], rad)[1] < 0, `Negative α=${deg}° must pitch nose (+X_GL) DOWN (-Y_GL)`);
+    }
+  }
+
+  // 3. Out-of-range alpha clamping is identical across compileAirframe, 3D overlays, and 2D Airfoil
+  const b2Spec = specFromPreset(getPreset('b2_spirit'));
+  for (const [raw, expected] of [[-20, TUNNEL_BOUNDS.alphaDeg.min], [40, TUNNEL_BOUNDS.alphaDeg.max]]) {
+    const ir = compileAirframe(b2Spec, 7.0, raw);
+    const ov = buildWindTunnelOverlays(ir, { wtSpeed: 7.0, wtAlphaDeg: raw, slicePct: 38, showFlow: true, showForces: true, showSlice: true, simTime: 0 });
+    const g2 = computeAirfoilSliceGeometry(900, 175, b2Spec, ir, { wtAlphaDeg: raw, slicePct: 38 });
+    assert.equal(ir.tunnel.alphaDeg, expected);
+    assert.equal(ov.alphaDeg, expected);
+    assert.ok(Math.abs(g2.aR / DEG - expected) < 1e-6);
+  }
+
+  // Helper to independently sample pitched primary wing/dorsal body envelope Y bounds at xw
+  const samplePolyRange = (pts, xw) => {
+    let minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]);
+      if (xw >= lo - 1e-6 && xw <= hi + 1e-6) {
+        const dx = b[0] - a[0];
+        const t = Math.abs(dx) > 1e-7 ? Math.max(0, Math.min(1, (xw - a[0]) / dx)) : 0.5;
+        const y = a[1] + t * (b[1] - a[1]);
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    return minY <= maxY ? { minY, maxY } : null;
+  };
+
+  // 4. Verify horizontal upstream flow and non-penetration across representative presets and alpha angles
+  const presetIds = ['b2_spirit', 'concorde_delta', 'balsa_glider', 'f117_nighthawk', 'eurofighter_typhoon'];
+  const alphas = [-6, 0, 7, 20, 26];
+  for (const id of presetIds) {
+    const spec = specFromPreset(getPreset(id));
+    for (const alphaDeg of alphas) {
+      const ir = compileAirframe(spec, 7.0, alphaDeg);
+      const ov = buildWindTunnelOverlays(ir, {
+        wtSpeed: 7.0,
+        wtAlphaDeg: alphaDeg,
+        slicePct: 38,
+        showFlow: true,
+        showForces: true,
+        showSlice: true,
+        simTime: 0,
+      });
+      const g2 = computeAirfoilSliceGeometry(900, 175, spec, ir, { wtAlphaDeg: alphaDeg, slicePct: 38 });
+      assert.ok(Math.abs(ov.alphaDeg - g2.aR / DEG) < 1e-6, `${id} α=${alphaDeg}: 3D and 2D alpha mismatch`);
+      assert.ok(ov.streamlines.length >= 10, `${id} α=${alphaDeg}: expected streamlines`);
+
+      const [cgx, , cgz] = ir.mass.cg;
+      const hs = 0.5 * ir.mass.wingSpan;
+      const alphaR = alphaDeg * DEG;
+
+      for (const sl of ov.streamlines) {
+        // Upstream segment enters strictly horizontal
+        const p0 = sl.pts[0];
+        const p1 = sl.pts[1];
+        const dx0 = Math.abs(p1[0] - p0[0]);
+        const slope0 = Math.abs(p1[1] - p0[1]) / Math.max(1e-6, dx0);
+        assert.ok(slope0 < 0.03, `${id} α=${alphaDeg} yf=${sl.yf} z=${sl.zBase}: upstream slope ${slope0.toFixed(4)} not horizontal`);
+
+        // Non-tip streamlines stay strictly outside pitched primary wing/dorsal body envelope
+        if (!sl.isTip && alphaDeg <= 20) {
+          const absY = Math.min(1, Math.abs(sl.yf));
+          const gy = sl.yf * hs;
+          const dzF = evalWingFlexZ(ir, absY, 0);
+          const slice = sliceAirframeAtSpan(ir, Math.max(0.02, absY), 16);
+          const upW = slice.primary.upperXZ.map(([x, z]) => pitchBodyToWindGL([-(x - cgx), z + dzF - cgz, gy], alphaR));
+          const loW = slice.primary.lowerXZ.map(([x, z]) => pitchBodyToWindGL([-(x - cgx), z + dzF - cgz, gy], alphaR));
+          const minX = Math.min(...upW.map((p) => p[0]), ...loW.map((p) => p[0]));
+          const maxX = Math.max(...upW.map((p) => p[0]), ...loW.map((p) => p[0]));
+          for (const pt of sl.pts) {
+            if (pt[0] < minX + 0.001 || pt[0] > maxX - 0.001) continue;
+            const rUp = samplePolyRange(upW, pt[0]);
+            const rLo = samplePolyRange(loW, pt[0]);
+            if (!rUp || !rLo) continue;
+            if (sl.zBase > 0) {
+              assert.ok(pt[1] > rUp.maxY - 1e-4, `${id} α=${alphaDeg} yf=${sl.yf}: upper streamline clipped body (${pt[1].toFixed(4)} <= ${rUp.maxY.toFixed(4)})`);
+            } else {
+              assert.ok(pt[1] < rLo.minY + 1e-4, `${id} α=${alphaDeg} yf=${sl.yf}: lower streamline clipped body (${pt[1].toFixed(4)} >= ${rLo.minY.toFixed(4)})`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Verify 3D Lift arrow flips downward when CL/liftN < 0 and points upward when liftN > 0
+  const negSpec = specFromPreset(getPreset('b2_spirit'));
+  negSpec.origami.camber_pct = 0;
+  negSpec.origami.elevator_deg = 0;
+  const irNeg = compileAirframe(negSpec, 7.0, -6.0);
+  assert.ok(irNeg.tunnel.liftN < 0, `Flat symmetric wing at -6° should produce negative lift (got ${irNeg.tunnel.liftN})`);
+  const ovNeg = buildWindTunnelOverlays(irNeg, { wtSpeed: 7.0, wtAlphaDeg: -6.0, slicePct: 38, showFlow: false, showForces: true, showSlice: false, simTime: 0 });
+  assert.ok(ovNeg.anchors.liftTip[1] < ovNeg.anchors.cpBase[1], '3D Lift arrow must point downward when liftN < 0');
+
+  const irPos = compileAirframe(negSpec, 7.0, 10.0);
+  assert.ok(irPos.tunnel.liftN > 0, `Flat symmetric wing at +10° should produce positive lift (got ${irPos.tunnel.liftN})`);
+  const ovPos = buildWindTunnelOverlays(irPos, { wtSpeed: 7.0, wtAlphaDeg: 10.0, slicePct: 38, showFlow: false, showForces: true, showSlice: false, simTime: 0 });
+  assert.ok(ovPos.anchors.liftTip[1] > ovPos.anchors.cpBase[1], '3D Lift arrow must point upward when liftN > 0');
 });

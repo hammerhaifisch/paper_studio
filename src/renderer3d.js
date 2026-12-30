@@ -4,9 +4,9 @@
  * stress contour isolines, speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-07';
-import { DEG } from './config.js?v=20261229-07';
-import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-07';
+import { add3, clamp, cross3, norm3, pitchBodyToWindGL, sc3, sub3, unit3 } from './math.js?v=20261229-08';
+import { clampTunnelAlphaDeg, DEG } from './config.js?v=20261229-08';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-08';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -300,6 +300,22 @@ function pushArrow(triArr, base, tip, radius, col) {
 const STRESS_ISO_LEVELS = Object.freeze([0.55, 0.72, 0.88, 1.02, 1.20]);
 
 /**
+ * Shared elastic bending, buckling, and flutter deflection (+z body up) at normalized span `sf`.
+ * Used by the 3D aircraft mesh, pitched Wind Tunnel overlays, and 3D sculpt handles.
+ */
+export function evalWingFlexZ(ir, sf, flutterPhase = 0) {
+  const flexM = ir.tunnel.tipFlexM;
+  const flutter = (!ir.mat.brittle && ir.tunnel.stressRatio > 0.72)
+    ? Math.sin(flutterPhase * 16) * 0.0035 * ir.tunnel.stressRatio
+    : 0;
+  let dzFlex = flexM * sf * sf + flutter * sf * sf;
+  if (ir.tunnel.failureMode === 'buckled' && sf > 0.30) {
+    dzFlex += (sf - 0.30) * 0.042 * Math.sign(flexM || 1);
+  }
+  return dzFlex;
+}
+
+/**
  * Build the volumetric multi-layer 3D aircraft mesh with Lift ΔCp surface coloring,
  * Marching-Squares red structural stress isolines, elastic wing bending, and brittle cracks.
  */
@@ -308,18 +324,9 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
   const lines = [];
   const [cgx, , cgz] = ir.mass.cg;
   const hs = Math.max(0.02, 0.5 * ir.mass.wingSpan);
-  const flexM = ir.tunnel.tipFlexM;
-  const flutter = (!ir.mat.brittle && ir.tunnel.stressRatio > 0.72)
-    ? Math.sin(flutterPhase * 16) * 0.0035 * ir.tunnel.stressRatio
-    : 0;
-  const buckled = ir.tunnel.failureMode === 'buckled';
   const cracked = ir.tunnel.failureMode === 'cracked';
 
-  const toGL = (gx, gy, gz, sf) => {
-    let dzFlex = flexM * sf * sf + flutter * sf * sf;
-    if (buckled && sf > 0.30) dzFlex += (sf - 0.30) * 0.042 * Math.sign(flexM || 1);
-    return [-(gx - cgx), gz + dzFlex - cgz, gy];
-  };
+  const toGL = (gx, gy, gz, sf) => [-(gx - cgx), gz + evalWingFlexZ(ir, sf, flutterPhase) - cgz, gy];
 
   for (const q of ir.quads) {
     const isCarved = Boolean(ir.isSandbox) && (q.role === 'wing' || q.role === 'tail');
@@ -495,7 +502,72 @@ function flowSpeedColor(vNorm, alpha) {
   return [0.36 - 0.20 * t, 0.50 + 0.36 * t, 0.74 + 0.20 * t, alpha];
 }
 
-/** Build the 3D wind-tunnel test section frame, speed-mapped airflow, force arrows, and active slice cut. */
+const sliceCacheByIr = new WeakMap();
+
+function getCachedSlice(ir, sf, nHalf) {
+  let map = sliceCacheByIr.get(ir);
+  if (!map) {
+    map = new Map();
+    sliceCacheByIr.set(ir, map);
+  }
+  const key = `${nHalf}:${sf.toFixed(4)}`;
+  let slice = map.get(key);
+  if (!slice) {
+    slice = sliceAirframeAtSpan(ir, sf, nHalf);
+    map.set(key, slice);
+  }
+  return slice;
+}
+
+function samplePolylineYRangeAtX(pts, xw) {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const xLo = Math.min(a[0], b[0]);
+    const xHi = Math.max(a[0], b[0]);
+    if (xw >= xLo - 1e-6 && xw <= xHi + 1e-6) {
+      const dx = b[0] - a[0];
+      const t = Math.abs(dx) > 1e-7 ? clamp((xw - a[0]) / dx, 0, 1) : 0.5;
+      const y = a[1] + t * (b[1] - a[1]);
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return minY <= maxY ? { minY, maxY } : null;
+}
+
+function buildPitchedEnvelope(polySets, toPt) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  const loops = polySets.map((set) => set.map((p) => {
+    const w = toPt(p[0], p[1]);
+    if (w[0] < minX) minX = w[0];
+    if (w[0] > maxX) maxX = w[0];
+    return w;
+  }));
+  return {
+    minX,
+    maxX,
+    sampleAtX(xw) {
+      const xc = clamp(xw, minX, maxX);
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const loop of loops) {
+        const hit = samplePolylineYRangeAtX(loop, xc);
+        if (hit) {
+          if (hit.minY < minY) minY = hit.minY;
+          if (hit.maxY > maxY) maxY = hit.maxY;
+        }
+      }
+      if (minY > maxY) return null;
+      return { minY, maxY };
+    },
+  };
+}
+
+/** Build the 3D wind-tunnel test section frame, horizontal V∞ inlet arrows, speed-mapped airflow, force arrows, and active slice cut. */
 export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, showFlow, showForces, showSlice, simTime }) {
   const tris = [];
   const lines = [];
@@ -503,10 +575,14 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
   const len = ir.mass.length;
   const hs = 0.5 * ir.mass.wingSpan;
   const g = ir.geom;
+  const safeAlphaDeg = clampTunnelAlphaDeg(wtAlphaDeg);
+  const alphaR = safeAlphaDeg * DEG;
+  const toWindGL = (gx, gy, gz, sf = 0) => pitchBodyToWindGL([-(gx - cgx), gz + evalWingFlexZ(ir, sf, simTime) - cgz, gy], alphaR);
 
-  // Test-section frame and floor reference grid
+  // Horizontal test-section frame sized to keep pitched aircraft inside floor/ceiling across [-6°, +26°]
   const boxCol = [0.46, 0.53, 0.64, 0.20];
-  const wx0 = -len * 1.05, wx1 = len * 1.15, wy0 = -hs * 1.65, wy1 = hs * 1.65, wz0 = -0.10, wz1 = 0.13;
+  const boxH = Math.max(0.11, len * 0.44 + g.keelH + 0.015);
+  const wx0 = -len * 1.05, wx1 = len * 1.15, wy0 = -hs * 1.65, wy1 = hs * 1.65, wz0 = -boxH, wz1 = Math.max(0.13, boxH * 1.05);
   const corners = [
     [wx0, wz0, wy0], [wx1, wz0, wy0], [wx1, wz0, wy1], [wx0, wz0, wy1],
     [wx0, wz1, wy0], [wx1, wz1, wy0], [wx1, wz1, wy1], [wx0, wz1, wy1],
@@ -523,113 +599,167 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     pushLine(lines, [xf, wz0, wy0], [xf, wz0, wy1], [0.46, 0.53, 0.64, 0.12]);
   }
 
-  // Speed-mapped volumetric streamlines and wingtip vortices
+  // Subtle horizontal V∞ inlet guide arrows on the upstream face (x = wx1)
+  const inletCol = [0.24, 0.66, 0.90, 0.40];
+  for (const zf of [-hs * 0.65, 0, hs * 0.65]) {
+    pushArrow(tris, [wx1 + 0.028, 0, zf], [wx1 - 0.006, 0, zf], 0.0012, inletCol);
+  }
+
+  // Horizontal-V∞ speed-mapped volumetric streamlines and wingtip vortices around the pitched aircraft
+  const streamlines = [];
   if (showFlow) {
-    const alphaR = clamp(wtAlphaDeg, -8, 26) * DEG;
     const yFracs = [-1.03, -0.80, -0.50, -0.22, 0.0, 0.22, 0.50, 0.80, 1.03];
-    const liftStrength = clamp(ir.tunnel.cl, -0.5, 1.8);
-    const inducedSlope = clamp(liftStrength / (Math.PI * Math.max(0.8, ir.mass.ar * ir.derivs.oswaldE)), -0.15, 0.42);
+    const liftStrength = clamp(ir.tunnel.cl, -0.6, 1.8);
+    const inducedSlope = clamp(liftStrength / (Math.PI * Math.max(0.8, ir.mass.ar * ir.derivs.oswaldE)), -0.18, 0.42);
     const wingletDamp = 1.0 - 0.58 * clamp(g.wingletH / Math.max(0.025, hs * 0.30), 0, 1);
     const flowRate = 0.035 + wtSpeed * 0.022;
-
-    const sampleDorsalAboveWing = (gx, absY, zBaseWing) => {
-      let maxH = 0;
-      const yCut = absY * hs;
-      for (const q of ir.quads) {
-        if (q.role !== 'nose_fold' || q.side < 0) continue;
-        const yMin = Math.min(q.le_in[1], q.te_in[1], q.le_out[1], q.te_out[1]);
-        const yMax = Math.max(q.le_in[1], q.te_in[1], q.le_out[1], q.te_out[1]);
-        if (yCut < yMin - 0.002 || yCut > yMax + 0.002) continue;
-        const v = Math.abs(yMax - yMin) > 1e-5 ? clamp((yCut - yMin) / (yMax - yMin), 0, 1) : 0;
-        const x0 = q.le_in[0] * (1 - v) + q.le_out[0] * v;
-        const x1 = q.te_in[0] * (1 - v) + q.te_out[0] * v;
-        if (gx < x0 - 0.005 || gx > x1 + 0.005) continue;
-        const uQ = clamp((gx - x0) / Math.max(0.005, x1 - x0), 0, 1);
-        const zIn = q.le_in[2] * (1 - uQ) + q.te_in[2] * uQ;
-        const zOut = q.le_out[2] * (1 - uQ) + q.te_out[2] * uQ;
-        const zQ = zIn * (1 - v) + zOut * v;
-        maxH = Math.max(maxH, zQ - zBaseWing);
-      }
-      return clamp(maxH, 0, 0.025);
-    };
+    const xStartW = wx1 - Math.min(0.012, len * 0.06);
+    const xEndW = wx0 + 0.015;
+    const nSegs = 54;
+    const softPos = (t) => 0.5 * (t + Math.sqrt(t * t + 0.025));
 
     for (let ci = 0; ci < yFracs.length; ci++) {
       const yf = yFracs[ci];
       const absY = Math.min(1, Math.abs(yf));
+      const gy = yf * hs;
       const isTip = Math.abs(yf) > 0.92;
       const secLoc = sampleWingSectionAtSpan(ir, absY);
       const xLeLoc = secLoc.xLe;
       const xTeLoc = secLoc.xTe;
       const chordLoc = Math.max(0.022, secLoc.chordM);
-      const xMidLoc = 0.5 * (xLeLoc + xTeLoc);
       const zDihedLoc = secLoc.zBase;
-      const zLevels = isTip ? [0.004 + g.wingletH * 0.65] : [-0.014, 0.016];
+      const zLevels = isTip ? [0.004 + g.wingletH * 0.65] : [-0.015, 0.016];
+
+      let primEnv = null;
+      let secEnvs = [];
+      let keelEnv = null;
+      let leW = null;
+      let teW = null;
+      let chordW = chordLoc;
+      let tipAnchorW = null;
+
+      if (!isTip) {
+        const sl = getCachedSlice(ir, Math.max(0.02, absY), 16);
+        const toSecWind = (x, z) => toWindGL(x, gy, z, absY);
+        primEnv = buildPitchedEnvelope([sl.primary.upperXZ, sl.primary.lowerXZ], toSecWind);
+        secEnvs = sl.secondarySlices.map((sec) => buildPitchedEnvelope([sec.upperXZ, sec.lowerXZ], toSecWind));
+        if (absY < 0.24 && !ir.isSandbox && g.keelH > 0.001) {
+          const keelPoly = sl.centerlinePolys.find((p) => p.kind === 'ventral_keel');
+          if (keelPoly && keelPoly.ptsXZ.length >= 3) {
+            const closedKeel = [...keelPoly.ptsXZ, keelPoly.ptsXZ[0]];
+            keelEnv = buildPitchedEnvelope([closedKeel], (x, z) => toWindGL(x, gy, z, 0));
+          }
+        }
+        leW = toWindGL(xLeLoc, gy, zDihedLoc, absY);
+        teW = toWindGL(xTeLoc, gy, zDihedLoc + 0.28 * chordLoc * Math.sin(secLoc.elevRad), absY);
+        chordW = Math.max(0.018, leW[0] - teW[0]);
+      } else {
+        tipAnchorW = toWindGL(xLeLoc + 0.25 * chordLoc, gy, zDihedLoc + g.wingletH * 0.65, 1.0);
+      }
 
       for (const zBase of zLevels) {
         let prev = null;
         const pts = [];
         const vSpeeds = [];
-        for (let s = 0; s <= 48; s++) {
-          const u = s / 48;
-          const gx = -0.35 * len + u * (1.78 * len);
-          let gy = yf * hs;
-          let gz = zBase + zDihedLoc;
 
-          const uWing = (gx - xLeLoc) / chordLoc;
-          const overWing = Math.exp(-Math.pow((gx - xMidLoc) / (0.65 * chordLoc), 2));
-          gz += (zBase > 0 ? (0.009 + secLoc.camber * 0.24) : -(0.004 + secLoc.camber * 0.06)) * overWing * (0.45 + 0.55 * clamp(liftStrength + 0.3, 0, 1.8));
+        let rawSWing0 = 0;
+        let wake0 = 0;
+        let upwash0 = 0;
+        let yInit = 0;
+        if (!isTip) {
+          const tRamp0 = (leW[0] - xStartW) / chordW;
+          rawSWing0 = softPos(tRamp0) - softPos(tRamp0 - 1.0);
+          wake0 = softPos(tRamp0 - 1.0);
+          upwash0 = 0.0055 * clamp(liftStrength, -0.5, 1.5) * Math.exp(-Math.pow((tRamp0 + 0.08) / 0.28, 2));
+          yInit = leW[1] + zBase;
+        }
 
+        const envScale = Math.min(0.022, Math.max(0.008, chordLoc * 0.22));
+        for (let s = 0; s <= nSegs; s++) {
+          const u = s / nSegs;
+          const xw = xStartW + u * (xEndW - xStartW);
+          let yw;
+          let zw = gy;
           let vNorm = 1.0;
+
           if (!isTip) {
-            const liftTerm = clamp(liftStrength, -0.3, 1.5);
-            vNorm += (zBase > 0 ? (0.20 * liftTerm + secLoc.camber * 3.8) : -(0.12 * Math.max(0, liftTerm) + 0.06)) * overWing;
-          } else if (gx > xLeLoc + 0.25 * chordLoc) {
-            vNorm += 0.24 * wingletDamp * clamp(Math.abs(liftStrength), 0.15, 1.4);
-          }
+            const inletT = clamp(u / 0.12, 0, 1);
+            const inletFade = inletT * inletT * (3 - 2 * inletT);
+            const tRamp = (leW[0] - xw) / chordW;
+            const sWing = clamp((softPos(tRamp) - softPos(tRamp - 1.0)) - rawSWing0, -0.05, 1.15);
+            const overWing = Math.exp(-Math.pow((tRamp - 0.48) / 0.50, 2));
+            const upwash = 0.0055 * clamp(liftStrength, -0.5, 1.5) * Math.exp(-Math.pow((tRamp + 0.08) / 0.28, 2)) - upwash0;
+            const bow = (zBase > 0 ? (0.006 + secLoc.camber * 0.18) : -(0.004 + secLoc.camber * 0.05)) * overWing * (0.4 + 0.6 * clamp(Math.abs(liftStrength) + 0.25, 0, 1.8));
+            const wakeDist = Math.max(0, softPos(tRamp - 1.0) - wake0) * chordW;
+            const wakeSlope = clamp(inducedSlope * 0.55 - Math.sin(secLoc.elevRad) * 0.14, -0.24, 0.34);
 
-          if (zBase < 0 && absY < 0.28 && g.keelH > 0.001 && uWing > -0.1 && uWing < 1.25) {
-            const keelEnv = Math.sin(clamp((uWing + 0.1) / 1.35, 0, 1) * Math.PI);
-            gz -= g.keelH * 0.72 * (1 - absY / 0.28) * keelEnv;
-          }
+            yw = yInit + inletFade * (sWing * (teW[1] - leW[1]) + upwash + bow - wakeDist * wakeSlope);
 
-          const teStart = xLeLoc + 0.72 * chordLoc;
-          if (gx > teStart && !isTip) {
-            const aftTe = (gx - teStart) / len;
-            gz += Math.sin(secLoc.elevRad) * Math.min(0.95, aftTe * 1.55) * 0.058;
-          }
+            const liftTerm = clamp(liftStrength, -0.6, 1.6);
+            vNorm += (zBase > 0 ? (0.22 * liftTerm + secLoc.camber * 3.8) : (-0.15 * liftTerm - 0.04)) * overWing;
 
-          const aft = Math.max(0, (gx - xLeLoc) / len);
-          gz -= aft * (Math.sin(Math.max(-0.1, alphaR)) * 0.048 + inducedSlope * 0.14);
-
-          // C-infinity smooth wing & actual compiled dorsal-spine clearance envelope (no sharp kinks)
-          if (!isTip && uWing > -0.25 && uWing < 1.25) {
-            const uCl = clamp(uWing, 0, 1);
-            const envW = Math.exp(-Math.pow(Math.max(0, -uWing, uWing - 1) / 0.14, 2));
-            const teBlend = uCl > 0.72 ? clamp((uCl - 0.72) / 0.08, 0, 1) : 0;
-            const teSmooth = teBlend * teBlend * (3 - 2 * teBlend);
-            const zWing = zDihedLoc + 4.0 * secLoc.camber * chordLoc * uCl * (1 - uCl) + (uCl > 0.72 ? teSmooth * (uCl - 0.72) * chordLoc * Math.sin(secLoc.elevRad) : 0);
-            const dorsalBump = zBase > 0 ? sampleDorsalAboveWing(gx, absY, zDihedLoc) : 0;
+            // C-infinity smooth clearance around pitched wing/dorsal body and ventral keel
             const eps = 0.0045;
-            if (zBase > 0) {
-              const lim = zWing + dorsalBump + 0.008;
-              const sm = 0.5 * (gz + lim + Math.sqrt((gz - lim) * (gz - lim) + eps * eps));
-              gz = gz * (1 - envW) + sm * envW;
-            } else {
-              const lim = zWing - 0.007;
-              const sm = 0.5 * (gz + lim - Math.sqrt((gz - lim) * (gz - lim) + eps * eps));
-              gz = gz * (1 - envW) + sm * envW;
+            if (primEnv) {
+              const pHit = primEnv.sampleAtX(xw);
+              if (pHit) {
+                const envW = Math.exp(-Math.pow(Math.max(0, xw - primEnv.maxX, primEnv.minX - xw) / envScale, 2));
+                if (zBase > 0) {
+                  const lim = pHit.maxY + 0.0075;
+                  const sm = 0.5 * (yw + lim + Math.sqrt((yw - lim) * (yw - lim) + eps * eps));
+                  yw = yw * (1 - envW) + sm * envW;
+                } else {
+                  let lowLim = pHit.minY;
+                  if (keelEnv) {
+                    const kHit = keelEnv.sampleAtX(xw);
+                    if (kHit && xw <= keelEnv.maxX + 0.015 && xw >= keelEnv.minX - 0.015) {
+                      const kWeight = 1 - absY / 0.26;
+                      const kDepth = Math.min(0, kHit.minY - pHit.minY) * kWeight;
+                      lowLim = Math.min(lowLim, pHit.minY + kDepth);
+                    }
+                  }
+                  const lim = lowLim - 0.0075;
+                  const sm = 0.5 * (yw + lim - Math.sqrt((yw - lim) * (yw - lim) + eps * eps));
+                  yw = yw * (1 - envW) + sm * envW;
+                }
+              }
+            }
+
+            // Deflect gently around disconnected secondary surfaces (canards, elevated T-tail) only when close
+            for (const sEnv of secEnvs) {
+              const sHit = sEnv.sampleAtX(xw);
+              if (!sHit) continue;
+              const envSec = Math.exp(-Math.pow(Math.max(0, xw - sEnv.maxX, sEnv.minX - xw) / 0.018, 2));
+              if (envSec < 0.01) continue;
+              const secMid = 0.5 * (sHit.minY + sHit.maxY);
+              const padSec = 0.0065;
+              if (yw >= secMid) {
+                const lim = sHit.maxY + padSec;
+                const sm = 0.5 * (yw + lim + Math.sqrt((yw - lim) * (yw - lim) + eps * eps));
+                yw = yw * (1 - envSec) + sm * envSec;
+              } else {
+                const lim = sHit.minY - padSec;
+                const sm = 0.5 * (yw + lim - Math.sqrt((yw - lim) * (yw - lim) + eps * eps));
+                yw = yw * (1 - envSec) + sm * envSec;
+              }
+            }
+          } else {
+            // Wingtip vortex trails horizontally downstream from the pitched/flexed tip anchor
+            yw = tipAnchorW[1];
+            if (xw < tipAnchorW[0]) {
+              const aftTipW = tipAnchorW[0] - xw;
+              const aftFrac = aftTipW / len;
+              yw -= aftTipW * clamp(inducedSlope * 0.45, -0.18, 0.28);
+              const swirlSign = Math.sign(liftStrength || 1) * Math.sign(yf);
+              const swirl = aftFrac * (10.5 * wingletDamp + 3.0) * swirlSign;
+              const rad = 0.017 * wingletDamp * Math.min(1, aftFrac * 1.25) * clamp(Math.abs(liftStrength), 0.22, 1.5);
+              zw += Math.cos(swirl) * rad;
+              yw += Math.sin(swirl) * rad;
+              vNorm += 0.24 * wingletDamp * clamp(Math.abs(liftStrength), 0.15, 1.4);
             }
           }
 
-          if (isTip && gx > xLeLoc + 0.25 * chordLoc) {
-            const aftTip = (gx - (xLeLoc + 0.25 * chordLoc)) / len;
-            const swirl = aftTip * (10.5 * wingletDamp + 3.0) * Math.sign(yf);
-            const rad = 0.017 * wingletDamp * Math.min(1, aftTip * 1.25) * clamp(Math.abs(liftStrength), 0.22, 1.5);
-            gy += Math.cos(swirl) * rad;
-            gz += Math.sin(swirl) * rad;
-          }
-
-          const pt = [-(gx - cgx), gz - cgz, gy];
+          const pt = [xw, yw, zw];
           pts.push(pt);
           vSpeeds.push(vNorm);
           if (prev) {
@@ -638,6 +768,8 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           }
           prev = pt;
         }
+
+        streamlines.push({ yf, zBase, isTip, pts });
 
         // Slim, semi-transparent directional flow darts moving proportionally to wind speed
         for (let pulse = 0; pulse < 2; pulse++) {
@@ -664,7 +796,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     }
   }
 
-  // Distributed aerodynamic Lift & Drag vectors across lifting surfaces + Weight at CG
+  // Distributed aerodynamic Lift (vertical, perpendicular to V∞) & Drag (horizontal, parallel to V∞) + Weight at CG
   let anchors = null;
   if (showForces) {
     const fScale = 0.064 / Math.max(0.03, ir.tunnel.weightN);
@@ -683,8 +815,8 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
       { u: 0.72, weight: 0.46, reflexSign: -0.58 },
     ];
 
-    let peakLiftTip = [-(ir.derivs.npX - cgx), 0.012 + baseLiftLen, 0];
-    let maxLiftY = -Infinity;
+    let peakLiftTip = add3(toWindGL(ir.derivs.npX, 0, 0.012, 0), [0, baseLiftLen, 0]);
+    let maxAbsLift = -Infinity;
 
     for (const sf of spanFracs) {
       const sec = sampleWingSectionAtSpan(ir, sf);
@@ -704,11 +836,11 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           const vecLen = baseLiftLen * spanLoad * chordScale * cf.weight + reflexShift;
           if (Math.abs(vecLen) < 0.006) continue;
 
-          const basePt = [-(gx - cgx), gz - cgz, gy];
+          const basePt = toWindGL(gx, gy, gz, sf);
           const tipPt = [basePt[0], basePt[1] + vecLen, basePt[2]];
           pushArrow(tris, basePt, tipPt, 0.00105, vecLen >= 0 ? liftUpCol : liftDownCol);
-          if (side === 1 && cf.u === 0.26 && tipPt[1] > maxLiftY) {
-            maxLiftY = tipPt[1];
+          if (side === 1 && cf.u === 0.26 && Math.abs(vecLen) > maxAbsLift) {
+            maxAbsLift = Math.abs(vecLen);
             peakLiftTip = tipPt;
           }
         }
@@ -727,14 +859,14 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
         const auxScale = q.role === 'canard' ? 0.55 : 0.42;
         const vecLen = baseLiftLen * auxScale - Math.sin(q.elevRad) * 0.055;
         if (Math.abs(vecLen) < 0.005) continue;
-        const basePt = [-(gx - cgx), gz - cgz, gy];
+        const basePt = toWindGL(gx, gy, gz, clamp(Math.abs(gy) / Math.max(0.02, hs), 0, 1));
         const tipPt = [basePt[0], basePt[1] + vecLen, basePt[2]];
         pushArrow(tris, basePt, tipPt, 0.00095, vecLen >= 0 ? liftUpCol : liftDownCol);
       }
     }
 
-    // Distributed drag vectors trailing aft across the span (center + mid + outer wing)
-    let centerDragTip = [-(g.xTe0 - cgx) - baseDragLen, 0.006, 0];
+    // Distributed drag vectors trailing aft horizontally across the span (center + mid + outer wing)
+    let centerDragTip = add3(toWindGL(g.xTe0, 0, 0.006, 0), [-baseDragLen, 0, 0]);
     const dragStations = [0.0, -0.34, 0.34, -0.70, 0.70];
     for (const yf of dragStations) {
       const absSf = Math.abs(yf);
@@ -743,7 +875,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
       const gy = yf * hs;
       const gz = sec.zBase + (sec.chordM * 0.22 * Math.sin(sec.elevRad)) + 0.001;
       const dLen = baseDragLen * (0.55 + 0.45 * sec.chordRatio) * (absSf === 0 ? 1.05 : 0.82);
-      const basePt = [-(gx - cgx), gz - cgz, gy];
+      const basePt = toWindGL(gx, gy, gz, absSf);
       const tipPt = [basePt[0] - dLen, basePt[1], basePt[2]];
       pushArrow(tris, basePt, tipPt, 0.00105, dragCol);
       if (absSf === 0) centerDragTip = tipPt;
@@ -757,10 +889,10 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     anchors = { cpBase: cgBase, liftTip: peakLiftTip, dragTip: centerDragTip, cgBase, wtTip };
   }
 
-  // Active spanwise cross-section cut outline on the 3D aircraft (shared SSOT with the 2D Airfoil panel)
+  // Active spanwise cross-section cut outline pitched with the 3D aircraft (shared SSOT with the 2D Airfoil panel)
   if (showSlice) {
     const sf = clamp(slicePct / 100, 0.05, 0.94);
-    const slice = sliceAirframeAtSpan(ir, sf, 22);
+    const slice = getCachedSlice(ir, sf, 22);
     const yS = slice.yM;
     const sliceCol = [0.15, 0.56, 0.99, 0.98];
     const padZ = 0.00075;
@@ -770,8 +902,8 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
       let prevBot = null;
       const last = upperXZ.length - 1;
       for (let i = 0; i <= last; i++) {
-        const pTop = [-(upperXZ[i][0] - cgx), upperXZ[i][1] + padZ - cgz, yS];
-        const pBot = [-(lowerXZ[i][0] - cgx), lowerXZ[i][1] - padZ - cgz, yS];
+        const pTop = toWindGL(upperXZ[i][0], yS, upperXZ[i][1] + padZ, sf);
+        const pBot = toWindGL(lowerXZ[i][0], yS, lowerXZ[i][1] - padZ, sf);
         if (prevTop) {
           pushLine(lines, prevTop, pTop, sliceCol);
           pushLine(lines, prevBot, pBot, sliceCol);
@@ -788,7 +920,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     }
   }
 
-  return { tris: new Float32Array(tris), lines: new Float32Array(lines), anchors };
+  return { tris: new Float32Array(tris), lines: new Float32Array(lines), anchors, streamlines, alphaDeg: safeAlphaDeg };
 }
 
 /** Build the 3D ground corridor grid for each Test Flight chamber. */

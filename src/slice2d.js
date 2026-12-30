@@ -4,10 +4,10 @@
  * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261229-07';
-import { DEG } from './config.js?v=20261229-07';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261229-07';
-import { sliceAirframeAtSpan } from './physics.js?v=20261229-07';
+import { add3, clamp, pitchBodyXZToWindXZ, projectWorld, sc3 } from './math.js?v=20261229-08';
+import { clampTunnelAlphaDeg, DEG } from './config.js?v=20261229-08';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261229-08';
+import { sliceAirframeAtSpan } from './physics.js?v=20261229-08';
 
 function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
@@ -69,7 +69,7 @@ export function drawHudOverlay(hud, ir, pal, {
       ctx.fillText(text, p.x, p.y + yOff);
       ctx.restore();
     };
-    drawTag(anchors.liftTip, `L ${ir.tunnel.liftN.toFixed(3)}N`, pal.pass, -14);
+    drawTag(anchors.liftTip, `L ${ir.tunnel.liftN.toFixed(3)}N`, ir.tunnel.liftN >= 0 ? pal.pass : pal.warn, ir.tunnel.liftN >= 0 ? -14 : 14);
     drawTag(anchors.dragTip, `D ${ir.tunnel.dragN.toFixed(3)}N`, pal.warn, -16);
     drawTag(anchors.wtTip,   `W ${ir.tunnel.weightN.toFixed(3)}N`, pal.fail, 14);
   }
@@ -201,9 +201,8 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const slice = sliceAirframeAtSpan(ir, slicePct / 100, nHalf);
   const prim = slice.primary;
 
-  const aR = clamp(wtAlphaDeg, -12, 28) * DEG;
-  const cosA = Math.cos(aR);
-  const sinA = Math.sin(aR);
+  const safeAlphaDeg = clampTunnelAlphaDeg(wtAlphaDeg);
+  const aR = safeAlphaDeg * DEG;
   const xPivM = 0.5 * (slice.xAircraftMin + slice.xAircraftMax);
 
   // Evaluate pitched aircraft bounds across normal cruise [-4°, +10°] plus current alpha so scale
@@ -214,17 +213,13 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   let ztMax = -Infinity;
   let zSpanEnvelope = 0.028;
   for (const refA of [-4 * DEG, 10 * DEG, aR]) {
-    const c = Math.cos(refA);
-    const s = Math.sin(refA);
     let zLo = Infinity;
     let zHi = -Infinity;
     for (const [bx, bz] of slice.bodyVertsXZ) {
-      const dx = bx - xPivM;
-      const zt = -dx * s + bz * c;
+      const [xt, zt] = pitchBodyXZToWindXZ(bx - xPivM, bz, refA);
       if (zt < zLo) zLo = zt;
       if (zt > zHi) zHi = zt;
       if (refA === aR) {
-        const xt = dx * c + bz * s;
         if (xt < xtMin) xtMin = xt;
         if (xt > xtMax) xtMax = xt;
         if (zt < ztMin) ztMin = zt;
@@ -249,9 +244,7 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const pivPxY = topPad + 0.5 * availH + 0.5 * (ztMin + ztMax) * pxPerM;
 
   const bodyToCanvas = (xM, zM) => {
-    const dx = xM - xPivM;
-    const xt = dx * cosA + zM * sinA;
-    const zt = -dx * sinA + zM * cosA;
+    const [xt, zt] = pitchBodyXZToWindXZ(xM - xPivM, zM, aR);
     return [pivPxX + xt * pxPerM, pivPxY - zt * pxPerM];
   };
 
@@ -259,10 +252,8 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const [cx, cy] = bodyToCanvas(xSecMid, prim.zMidRef);
   const chLen = Math.max(24, prim.chordM * pxPerM);
 
-  const zoneLeft = pivPxX + (slice.xAircraftMin - xPivM) * pxPerM;
-  const zoneRight = pivPxX + (slice.xAircraftMax - xPivM) * pxPerM;
-  const lePx = pivPxX + (prim.xLe - xPivM) * pxPerM;
-  const tePx = pivPxX + (prim.xTe - xPivM) * pxPerM;
+  const zoneLeft = pivPxX + xtMin * pxPerM;
+  const zoneRight = pivPxX + xtMax * pxPerM;
 
   const xStartPx = compact ? 42 : 56;
   const xEndPx = w - 14;
@@ -279,7 +270,7 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     Math.round(h / 4),
     Math.round(cx / 2),
     Math.round(chLen / 2),
-    Math.round(wtAlphaDeg * 20),
+    Math.round(safeAlphaDeg * 20),
     profSig,
   ].join('|');
 
@@ -305,13 +296,10 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
   const toCanvas = (pt) => [cx + pt[0] * chLen, cy - pt[1] * chLen];
   const upperPts = solved.flow.upper.map(toCanvas);
   const lowerPts = solved.flow.lower.map(toCanvas);
+  const lePx = upperPts[0][0];
+  const tePx = upperPts[upperPts.length - 1][0];
   const segs = upperPts.length - 1;
   const seamPts = prim.seamXZ.map(([x, z]) => bodyToCanvas(x, z));
-
-  const rotPt = (lx, ly) => [
-    cx + lx * cosA - ly * sinA,
-    cy + lx * sinA + ly * cosA,
-  ];
 
   // True-scale centerline side-elevation polygons (ventral keel/boom, dorsal body spine, vertical fin)
   const bodyAlpha = clamp(0.86 - (slicePct - 5) * 0.016, 0.24, 0.86);
@@ -353,6 +341,8 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     chordMm: prim.chordM * 1000,
     xLeMm: prim.xLe * 1000,
     xTeMm: prim.xTe * 1000,
+    qtrPt: bodyToCanvas(prim.xLe + 0.28 * prim.chordM, prim.zMidRef),
+    alphaDeg: safeAlphaDeg,
     aR,
     effElevDeg: prim.effElevDeg,
     layersAt: prim.layersAt,
@@ -363,7 +353,6 @@ export function computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, sliceP
     seamPts,
     centerlinePolys,
     secondaryPolys,
-    rotPt,
     bodyToCanvas,
     streamlines,
     flow: solved.flow,
@@ -377,6 +366,7 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   wtSpeed,
   wtAlphaDeg,
   slicePct,
+  showFlow = true,
   showForces,
   simTime,
 }) {
@@ -391,16 +381,17 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   const g2 = computeAirfoilSliceGeometry(w, h, spec, ir, { wtAlphaDeg, slicePct });
   const {
     compact, cx, cy, pivPxY, chLen, zoneLeft, zoneRight, lePx, tePx,
-    chordMm, effElevDeg, layersAt, bodyAlpha,
+    chordMm, qtrPt, alphaDeg, effElevDeg, layersAt, bodyAlpha,
     upperPts, lowerPts, seamPts, centerlinePolys, secondaryPolys,
-    rotPt, streamlines, flow,
+    streamlines, flow,
   } = g2;
 
   const teStr = `${effElevDeg >= 0 ? '+' : ''}${effElevDeg.toFixed(1)}°`;
+  const aStr = `${alphaDeg >= 0 ? '+' : ''}${alphaDeg.toFixed(compact ? 0 : 1)}°`;
   const cStr = `${Math.round(chordMm)} mm`;
   const metaTxt = w < 460
-    ? `${slicePct}% · c ${cStr} · ${layersAt}× · α ${wtAlphaDeg.toFixed(0)}° · TE ${teStr}`
-    : `${slicePct}% · c ${cStr} · ${layersAt}× · V∞ ${wtSpeed.toFixed(1)} m/s · α ${wtAlphaDeg.toFixed(1)}° · TE ${teStr} · Cl ${ir.tunnel.cl.toFixed(2)}`;
+    ? `${slicePct}% · c ${cStr} · ${layersAt}× · α ${aStr} · TE ${teStr}`
+    : `${slicePct}% · c ${cStr} · ${layersAt}× · V∞ ${wtSpeed.toFixed(1)} m/s · α ${aStr} · TE ${teStr} · CL ${ir.tunnel.cl.toFixed(2)}`;
   if (metaEl && metaTxt !== lastSliceMetaTxt) {
     lastSliceMetaTxt = metaTxt;
     metaEl.textContent = metaTxt;
@@ -468,39 +459,41 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
   ctx.fillText('V∞', inX + 2, inMidY - (compact ? 30 : 39));
 
   // Smooth adaptive RK4 streamlines colored and paced by exact local Bernoulli speed V/V∞
-  const numDarts = compact ? 3 : 4;
-  const sliceFlowRate = 0.042 + wtSpeed * 0.017;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (let li = 0; li < streamlines.length; li++) {
-    const sl = streamlines[li];
-    const pts = sl.pts;
-    const speeds = sl.speeds;
-    if (pts.length < 2) continue;
-    const lineAlpha = sl.isUpper ? 0.36 : 0.24;
-    ctx.lineWidth = 1.05;
-    for (let i = 0; i < pts.length - 1; i++) {
-      ctx.beginPath();
-      ctx.moveTo(pts[i][0], pts[i][1]);
-      ctx.lineTo(pts[i + 1][0], pts[i + 1][1]);
-      ctx.strokeStyle = flowSpeedCss(0.5 * (speeds[i] + speeds[i + 1]), lineAlpha);
-      ctx.stroke();
-    }
+  if (showFlow) {
+    const numDarts = compact ? 3 : 4;
+    const sliceFlowRate = 0.042 + wtSpeed * 0.017;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let li = 0; li < streamlines.length; li++) {
+      const sl = streamlines[li];
+      const pts = sl.pts;
+      const speeds = sl.speeds;
+      if (pts.length < 2) continue;
+      const lineAlpha = sl.isUpper ? 0.36 : 0.24;
+      ctx.lineWidth = 1.05;
+      for (let i = 0; i < pts.length - 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(pts[i][0], pts[i][1]);
+        ctx.lineTo(pts[i + 1][0], pts[i + 1][1]);
+        ctx.strokeStyle = flowSpeedCss(0.5 * (speeds[i] + speeds[i + 1]), lineAlpha);
+        ctx.stroke();
+      }
 
-    for (let b = 0; b < numDarts; b++) {
-      const uTime = (simTime * sliceFlowRate + b / numDarts + li * 0.11) % 1;
-      const sample = sampleStreamlineByTime(sl, uTime);
-      ctx.save();
-      ctx.translate(sample.x, sample.y);
-      ctx.rotate(sample.ang);
-      ctx.beginPath();
-      ctx.moveTo(4.0, 0);
-      ctx.lineTo(-3.0, -1.6);
-      ctx.lineTo(-3.0, 1.6);
-      ctx.closePath();
-      ctx.fillStyle = flowSpeedCss(sample.vLoc, sl.isUpper ? 0.64 : 0.44);
-      ctx.fill();
-      ctx.restore();
+      for (let b = 0; b < numDarts; b++) {
+        const uTime = (simTime * sliceFlowRate + b / numDarts + li * 0.11) % 1;
+        const sample = sampleStreamlineByTime(sl, uTime);
+        ctx.save();
+        ctx.translate(sample.x, sample.y);
+        ctx.rotate(sample.ang);
+        ctx.beginPath();
+        ctx.moveTo(4.0, 0);
+        ctx.lineTo(-3.0, -1.6);
+        ctx.lineTo(-3.0, 1.6);
+        ctx.closePath();
+        ctx.fillStyle = flowSpeedCss(sample.vLoc, sl.isUpper ? 0.64 : 0.44);
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 
@@ -626,16 +619,19 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
       }
     }
 
-    const qtr = rotPt(-chLen * 0.22, 0);
-    const lLen = clamp((24 + ir.tunnel.cl * 42) * (compact ? 0.78 : 1), -24, compact ? 42 : 56);
-    const dLen = clamp((18 + ir.tunnel.cd * 78) * (compact ? 0.78 : 1), 14, compact ? 38 : 50);
-    drawArrow2D(ctx, qtr[0], qtr[1], qtr[0], qtr[1] - lLen, pal.pass, 2.4, 6.5);
-    drawArrow2D(ctx, qtr[0], qtr[1], qtr[0] + dLen, qtr[1], pal.warn, 2.0, 6);
+    const scale2d = compact ? 0.78 : 1.0;
+    const lLen = clamp(ir.tunnel.cl * 48 * scale2d, -(compact ? 36 : 48), compact ? 44 : 56);
+    const dLen = clamp((10 + ir.tunnel.cd * 110) * scale2d, 10, compact ? 38 : 50);
     ctx.font = '600 12px monospace';
-    ctx.fillStyle = pal.pass;
-    ctx.fillText("L'", qtr[0] + 8, qtr[1] - lLen + 9);
+    if (Math.abs(lLen) >= 4) {
+      const lCol = lLen >= 0 ? pal.pass : pal.warn;
+      drawArrow2D(ctx, qtrPt[0], qtrPt[1], qtrPt[0], qtrPt[1] - lLen, lCol, 2.4, 6.5);
+      ctx.fillStyle = lCol;
+      ctx.fillText("L'", qtrPt[0] + 8, qtrPt[1] - lLen + (lLen >= 0 ? 9 : -4));
+    }
+    drawArrow2D(ctx, qtrPt[0], qtrPt[1], qtrPt[0] + dLen, qtrPt[1], pal.warn, 2.0, 6);
     ctx.fillStyle = pal.warn;
-    ctx.fillText("D'", qtr[0] + dLen + 6, qtr[1] + 5);
+    ctx.fillText("D'", qtrPt[0] + dLen + 6, qtrPt[1] + 5);
     ctx.restore();
   }
 }

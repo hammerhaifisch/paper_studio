@@ -11,7 +11,7 @@
  *   - Smooth adaptive RK4 streamlines colored and paced by local Bernoulli speed
  */
 
-import { clamp } from './math.js?v=20261229-07';
+import { clamp, pitchBodyXZToWindXZ } from './math.js?v=20261229-08';
 
 const TWO_PI = 2 * Math.PI;
 const INV_2PI = 1 / TWO_PI;
@@ -83,9 +83,6 @@ export function buildAirfoilPanels({
   stepU = 0.35,
   customProfile = null,
 }) {
-  const cosA = Math.cos(alphaRad);
-  const sinA = Math.sin(alphaRad);
-
   const smoothStep = (x) => {
     const t = clamp(x, 0, 1);
     return t * t * (3 - 2 * t);
@@ -99,10 +96,7 @@ export function buildAirfoilPanels({
   };
 
   // Pitch nose (xLoc < 0) UP (+Y) and tail (xLoc > 0) DOWN (-Y) for positive alphaRad
-  const rot = (xLoc, yLoc) => [
-    xLoc * cosA + yLoc * sinA,
-    -xLoc * sinA + yLoc * cosA,
-  ];
+  const rot = (xLoc, yLoc) => pitchBodyXZToWindXZ(xLoc, yLoc, alphaRad);
 
   const hasCustom =
     customProfile &&

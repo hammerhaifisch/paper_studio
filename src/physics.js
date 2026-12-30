@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-07';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-07';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-07';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-08';
+import { clampTunnelAlphaDeg, clampTunnelSpeed, DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-08';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-08';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -42,6 +42,8 @@ function computeAeroCoefficients(derivs, aspectRatio, alphaRad, damageFactor, gr
  * wind-tunnel structural loads, and origami report.
  */
 export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = null) {
+  const safeSpeed = clampTunnelSpeed(tunnelSpeed);
+  const safeAlphaDeg = clampTunnelAlphaDeg(tunnelAlphaDeg);
   const mat = getMaterial(spec.paper.material);
   const sheet = getSheet(spec.paper.sheet);
   const sw = sheet.widthMm / 1000;
@@ -778,7 +780,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
   if (tier1Aero && tier1Aero.viscous) {
     viscousMeta = tier1Aero.viscous;
     alphaStallRad = clamp(alphaStallRad + viscousMeta.stallShiftDeg * DEG, 11.5 * DEG, 27.5 * DEG);
-    const opA = Math.max(4 * DEG, Math.abs(tunnelAlphaDeg) * DEG);
+    const opA = Math.max(4 * DEG, Math.abs(safeAlphaDeg) * DEG);
     viscousPolarQuad = clamp(viscousMeta.viscousPolarDelta / (opA * opA), 0, 1.2);
   }
 
@@ -813,8 +815,8 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
   };
 
   // Wind-tunnel forces and cantilever root bending stress
-  const wtAeroUndamaged = computeAeroCoefficients(derivs, ar, tunnelAlphaDeg * DEG, 1.0);
-  const qWt = 0.5 * RHO * tunnelSpeed * tunnelSpeed;
+  const wtAeroUndamaged = computeAeroCoefficients(derivs, ar, safeAlphaDeg * DEG, 1.0);
+  const qWt = 0.5 * RHO * safeSpeed * safeSpeed;
   const rawLiftN = qWt * refArea * wtAeroUndamaged.cl;
   const weightN = massKg * GRAVITY;
 
@@ -847,7 +849,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
   else if (!mat.brittle && (Math.abs(tipFlexM) / wingSpan > 0.055 || stressRatio > 0.58)) failureMode = 'bending';
 
   const dmgFactor = failureMode === 'cracked' ? 0.52 : failureMode === 'buckled' ? 0.62 : 1.0;
-  const wtAero = computeAeroCoefficients(derivs, ar, tunnelAlphaDeg * DEG, dmgFactor);
+  const wtAero = computeAeroCoefficients(derivs, ar, safeAlphaDeg * DEG, dmgFactor);
   const liftN = qWt * refArea * wtAero.cl;
   const dragN = qWt * refArea * wtAero.cd;
   const momentNm = qWt * refArea * mac * wtAero.cm;
@@ -867,7 +869,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     geom: { xLe0, xLe1, xLe2, xTe0, xTe1, xTe2, halfSpan, length, z1, z2, keelH, wingletH, cantR, wingCam, elevDeg, dihedDeg, sweepDeg, effNoseRatio, sawVal },
     mass: { massKg, cg, ixx, iyy, izz, mac, refArea, wingSpan, length, ar, sweepDeg, dihedDeg, noseLayers, wingLayers, thickM },
     derivs,
-    tunnel: { liftN, dragN, weightN, momentNm, cl: wtAero.cl, cd: wtAero.cd, stressMPa: stressPa / 1e6, limitMPa: mat.limitMPa, stressRatio, tipFlexM, tipFlexMm: tipFlexM * 1000, failureMode, flightFailure, launchStressRatio, rootArmFrac },
+    tunnel: { speedMs: safeSpeed, alphaDeg: safeAlphaDeg, liftN, dragN, weightN, momentNm, cl: wtAero.cl, cd: wtAero.cd, stressMPa: stressPa / 1e6, limitMPa: mat.limitMPa, stressRatio, tipFlexM, tipFlexMm: tipFlexM * 1000, failureMode, flightFailure, launchStressRatio, rootArmFrac },
     origamiReport,
   };
 }
@@ -1251,8 +1253,8 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg, tier1Aero = null) {
   const studioBounds = computeRegimeBounds({
     view: 'studio',
     ir,
-    wtSpeed,
-    wtAlphaDeg,
+    wtSpeed: ir.tunnel.speedMs,
+    wtAlphaDeg: ir.tunnel.alphaDeg,
     maxFlightA,
     fbwUnstable,
     anyTumbled,
@@ -1260,8 +1262,8 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg, tier1Aero = null) {
   const matrixBounds = computeRegimeBounds({
     view: 'matrix',
     ir,
-    wtSpeed,
-    wtAlphaDeg,
+    wtSpeed: ir.tunnel.speedMs,
+    wtAlphaDeg: ir.tunnel.alphaDeg,
     maxFlightA,
     fbwUnstable,
     anyTumbled,

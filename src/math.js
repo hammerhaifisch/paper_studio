@@ -139,6 +139,50 @@ export function m4FromFrdPose(pos, frdQuat, scale) {
   ]);
 }
 
+/**
+ * Build a column-major 4x4 pitch rotation around +Z_GL (right wing axis) for positive
+ * nose-up Angle of Attack `alphaRad` in the horizontal-V∞ wind-tunnel frame.
+ * Matches m4FromFrdPose([0,0,0], qFromEuler(0, alphaRad, 0), 1).
+ */
+export function m4PitchGL(alphaRad) {
+  const c = Math.cos(alphaRad);
+  const s = Math.sin(alphaRad);
+  return new Float32Array([
+    c, s, 0, 0,
+    -s, c, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+}
+
+/**
+ * Rotate a 3D point from unpitched aircraft GL coords (+x nose fwd, +y up, +z right)
+ * into horizontal-V∞ wind-tunnel GL coords for positive nose-up Angle of Attack `alphaRad`.
+ */
+export function pitchBodyToWindGL(ptGL, alphaRad) {
+  const c = Math.cos(alphaRad);
+  const s = Math.sin(alphaRad);
+  return [
+    ptGL[0] * c - ptGL[1] * s,
+    ptGL[0] * s + ptGL[1] * c,
+    ptGL[2],
+  ];
+}
+
+/**
+ * Rotate a 2D body-section coordinate (dx aft, dz up) into wind-axis coords
+ * (x downstream, z up) for positive nose-up Angle of Attack `alphaRad`.
+ * Exact 2D equivalent of pitchBodyToWindGL with X_GL = -dx and Y_GL = dz.
+ */
+export function pitchBodyXZToWindXZ(dx, dz, alphaRad) {
+  const c = Math.cos(alphaRad);
+  const s = Math.sin(alphaRad);
+  return [
+    dx * c + dz * s,
+    -dx * s + dz * c,
+  ];
+}
+
 /** Project a 3D world point through a view-projection matrix into 2D canvas pixels. */
 export function projectWorld(point, vp, width, height) {
   const x = vp[0] * point[0] + vp[4] * point[1] + vp[8] * point[2] + vp[12];

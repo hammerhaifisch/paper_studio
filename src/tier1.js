@@ -6,11 +6,11 @@
  * Shared directly by the background Web Worker (`solver.worker.js`) and Node unit tests.
  */
 
-import { clamp } from './math.js?v=20261229-07';
-import { DEG, NU } from './config.js?v=20261229-07';
-import { compileAirframe, evaluateAll } from './physics.js?v=20261229-07';
-import { solveVlm3D } from './vlm3d.js?v=20261229-07';
-import { solveViscousSection } from './viscous2d.js?v=20261229-07';
+import { clamp } from './math.js?v=20261229-08';
+import { clampTunnelAlphaDeg, clampTunnelSpeed, DEG, NU } from './config.js?v=20261229-08';
+import { compileAirframe, evaluateAll } from './physics.js?v=20261229-08';
+import { solveVlm3D } from './vlm3d.js?v=20261229-08';
+import { solveViscousSection } from './viscous2d.js?v=20261229-08';
 
 /**
  * Execute the complete Tier-1 aerodynamics and 6-chamber flight bench evaluation.
@@ -18,19 +18,21 @@ import { solveViscousSection } from './viscous2d.js?v=20261229-07';
  */
 export function evaluateTier1(spec, wtSpeed, wtAlphaDeg) {
   const t0 = performance.now();
+  const safeSpeed = clampTunnelSpeed(wtSpeed);
+  const safeAlphaDeg = clampTunnelAlphaDeg(wtAlphaDeg);
 
   // 1. Compile 3D folded-layer panel geometry and mass distribution
-  const baseIr = compileAirframe(spec, wtSpeed, wtAlphaDeg, null);
+  const baseIr = compileAirframe(spec, safeSpeed, safeAlphaDeg, null);
 
   // 2. Solve 3D Biot-Savart VLM on the compiled 3D quads (6 canonical flow states + Trefftz drag)
   const vlm = solveVlm3D(baseIr);
 
   // 3. Solve 2D Integral Boundary Layer at the 3D finite-wing effective angle of attack (subtracting induced downwash)
-  const alphaGeomRad = wtAlphaDeg * DEG;
+  const alphaGeomRad = safeAlphaDeg * DEG;
   const cl3d = vlm.cl0 + vlm.clAlpha * alphaGeomRad;
   const alphaIndRad = cl3d / (Math.PI * Math.max(0.6, baseIr.mass.ar * vlm.oswaldE));
   const alphaEffRad = clamp(alphaGeomRad - alphaIndRad, -24 * DEG, 24 * DEG);
-  const reWt = Math.max(1.2e4, (wtSpeed * baseIr.mass.mac) / NU);
+  const reWt = Math.max(1.2e4, (safeSpeed * baseIr.mass.mac) / NU);
   const viscous = solveViscousSection({
     alphaRad: alphaEffRad,
     camber: baseIr.geom.wingCam,
@@ -42,7 +44,7 @@ export function evaluateTier1(spec, wtSpeed, wtAlphaDeg) {
   });
 
   // 4. Re-evaluate wind tunnel forces, structural flex, RK4 6-DOF flight suite, and regime bounds
-  const result = evaluateAll(spec, wtSpeed, wtAlphaDeg, { vlm, viscous });
+  const result = evaluateAll(spec, safeSpeed, safeAlphaDeg, { vlm, viscous });
   result.elapsedMs = Math.round((performance.now() - t0) * 10) / 10;
   return result;
 }

@@ -3,9 +3,10 @@
  * 3-column Origami view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-07';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, m4PitchGL, pitchBodyToWindGL, projectWorld, sc3 } from './math.js?v=20261229-08';
 import {
   CHAMBER_IDS,
+  clampTunnelAlphaDeg,
   DEFAULT_CHAMBER_ORBIT,
   DEFAULT_SHEET_ID,
   DEFAULT_STUDIO_ORBIT,
@@ -18,20 +19,22 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261229-07';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-07';
-import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-07';
+  TUNNEL_BOUNDS,
+} from './config.js?v=20261229-08';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-08';
+import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-08';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
   buildWindTunnelOverlays,
   drawScene2D,
+  evalWingFlexZ,
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261229-07';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-07';
-import { renderSimulationGuide } from './guide.js?v=20261229-07';
+} from './renderer3d.js?v=20261229-08';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-08';
+import { renderSimulationGuide } from './guide.js?v=20261229-08';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -117,9 +120,9 @@ let showForces = false;
 let showFlow = true;
 let autoOrbit = false;
 let paused = false;
-let wtSpeed = 7.0;
-let wtAlphaDeg = 7.0;
-let slicePct = 38;
+let wtSpeed = TUNNEL_BOUNDS.speedMs.default;
+let wtAlphaDeg = TUNNEL_BOUNDS.alphaDeg.default;
+let slicePct = TUNNEL_BOUNDS.slicePct.default;
 let activeFoldStep = 1;
 let simTime = 0;
 
@@ -139,13 +142,15 @@ function pushUndo() {
   byId('undo-btn').disabled = false;
 }
 
-/** Build screen-projected 3D sculpt handles sharing canonical bounds with sliders and compiler. */
+/** Build screen-projected 3D sculpt handles sharing canonical bounds, flex, and wind-tunnel pitch. */
 function getSculptHandles() {
   if (!latest || !showSculpt) return [];
   const ir = latest.ir;
   const g = ir.geom;
   const [cgx, , cgz] = ir.mass.cg;
-  const toGL = (gx, gy, gz) => [-(gx - cgx), gz - cgz, gy];
+  const alphaR = clampTunnelAlphaDeg(wtAlphaDeg) * DEG;
+  const toGL = (gx, gy, gz, sf = 0) => pitchBodyToWindGL([-(gx - cgx), gz + evalWingFlexZ(ir, sf, simTime) - cgz, gy], alphaR);
+  const rotAxis = (dir) => pitchBodyToWindGL(dir, alphaR);
   const isO = spec.mode === 'origami';
   const ob = PARAM_BOUNDS.origami;
   const sb = PARAM_BOUNDS.sandbox;
@@ -164,17 +169,17 @@ function getSculptHandles() {
       valueText: () => (isO
         ? `Span ${Math.round(spec.origami.wing_span_ratio * 100)}% · Sweep ${Math.round(spec.origami.sweep_deg)}°`
         : `Span ${Math.round(spec.sandbox.wingspan_mm)}mm · Sweep ${Math.round(spec.sandbox.sweep_deg)}°`),
-      pos: toGL(g.xLe2, g.halfSpan, g.z2),
+      pos: toGL(g.xLe2, g.halfSpan, g.z2, 1.0),
       axes: [
         {
-          dir: [0, 0, 1],
+          dir: rotAxis([0, 0, 1]),
           apply: (d) => {
             if (isO) spec.origami.wing_span_ratio = clamp(spec.origami.wing_span_ratio + d * 4.5, ob.wing_span_ratio[0], ob.wing_span_ratio[1]);
             else spec.sandbox.wingspan_mm = clamp(spec.sandbox.wingspan_mm + d * 1400, sb.wingspan_mm[0], sb.wingspan_mm[1]);
           },
         },
         {
-          dir: [-1, 0, 0],
+          dir: rotAxis([-1, 0, 0]),
           apply: (d) => {
             if (isO) spec.origami.sweep_deg = clamp(spec.origami.sweep_deg + d * 280, ob.sweep_deg[0], ob.sweep_deg[1]);
             else spec.sandbox.sweep_deg = clamp(spec.sandbox.sweep_deg + d * 280, sb.sweep_deg[0], sb.sweep_deg[1]);
@@ -186,10 +191,10 @@ function getSculptHandles() {
       id: 'nose',
       label: isO ? 'Nose Fold' : 'Ballast CG',
       valueText: () => (isO ? `Nose ${Math.round(spec.origami.nose_fold_ratio * 100)}%` : `Ballast ${Math.round(spec.sandbox.ballast_x_pct)}%`),
-      pos: toGL(0.015, 0, 0.005),
+      pos: toGL(0.015, 0, 0.005, 0),
       axes: [
         {
-          dir: [-1, 0, 0],
+          dir: rotAxis([-1, 0, 0]),
           apply: (d) => {
             if (isO) spec.origami.nose_fold_ratio = clamp(spec.origami.nose_fold_ratio + d * 2.5, ob.nose_fold_ratio[0], ob.nose_fold_ratio[1]);
             else spec.sandbox.ballast_x_pct = clamp(spec.sandbox.ballast_x_pct + d * 280, sb.ballast_x_pct[0], sb.ballast_x_pct[1]);
@@ -201,10 +206,10 @@ function getSculptHandles() {
       id: 'camber',
       label: 'Wing Camber',
       valueText: () => `Camber ${(isO ? spec.origami.camber_pct : spec.sandbox.camber_pct).toFixed(1)}%`,
-      pos: toGL(xMid, yS, zS + sec.camber * sec.chordM + 0.006),
+      pos: toGL(xMid, yS, zS + sec.camber * sec.chordM + 0.006, sf),
       axes: [
         {
-          dir: [0, 1, 0],
+          dir: rotAxis([0, 1, 0]),
           apply: (d) => {
             if (isO) spec.origami.camber_pct = clamp(spec.origami.camber_pct + d * 48, ob.camber_pct[0], ob.camber_pct[1]);
             else spec.sandbox.camber_pct = clamp(spec.sandbox.camber_pct + d * 48, sb.camber_pct[0], sb.camber_pct[1]);
@@ -216,10 +221,10 @@ function getSculptHandles() {
       id: 'reflex',
       label: 'TE Reflex',
       valueText: () => `Reflex ${(isO ? spec.origami.elevator_deg : spec.sandbox.elevator_deg).toFixed(1)}°`,
-      pos: toGL(xTeS, yS, zS + Math.sin(sec.elevRad) * 0.024),
+      pos: toGL(xTeS, yS, zS + Math.sin(sec.elevRad) * 0.024, sf),
       axes: [
         {
-          dir: [0, 1, 0],
+          dir: rotAxis([0, 1, 0]),
           apply: (d) => {
             if (isO) spec.origami.elevator_deg = clamp(spec.origami.elevator_deg + d * 130, ob.elevator_deg[0], ob.elevator_deg[1]);
             else spec.sandbox.elevator_deg = clamp(spec.sandbox.elevator_deg + d * 130, sb.elevator_deg[0], sb.elevator_deg[1]);
@@ -231,10 +236,10 @@ function getSculptHandles() {
       id: 'keel',
       label: isO ? 'Keel Depth' : 'Fin Height',
       valueText: () => (isO ? `Keel ${Math.round(spec.origami.keel_depth_mm)} mm` : `Fin ${Math.round(spec.sandbox.fin_height_mm)} mm`),
-      pos: toGL(g.xTe0 * 0.72, 0, isO ? -g.keelH : g.keelH),
+      pos: toGL(g.xTe0 * 0.72, 0, isO ? -g.keelH : g.keelH, 0),
       axes: [
         {
-          dir: [0, isO ? -1 : 1, 0],
+          dir: rotAxis([0, isO ? -1 : 1, 0]),
           apply: (d) => {
             if (isO) spec.origami.keel_depth_mm = clamp(spec.origami.keel_depth_mm + d * 360, ob.keel_depth_mm[0], ob.keel_depth_mm[1]);
             else spec.sandbox.fin_height_mm = clamp(spec.sandbox.fin_height_mm + d * 360, sb.fin_height_mm[0], sb.fin_height_mm[1]);
@@ -246,10 +251,10 @@ function getSculptHandles() {
       id: 'dihedral',
       label: 'Dihedral',
       valueText: () => `Dihedral ${(isO ? spec.origami.dihedral_deg : spec.sandbox.dihedral_deg).toFixed(1)}°`,
-      pos: toGL(g.xTe2 * 0.75, -g.halfSpan, g.z2),
+      pos: toGL(g.xTe2 * 0.75, -g.halfSpan, g.z2, 1.0),
       axes: [
         {
-          dir: [0, 1, 0],
+          dir: rotAxis([0, 1, 0]),
           apply: (d) => {
             if (isO) spec.origami.dihedral_deg = clamp(spec.origami.dihedral_deg + d * 165, ob.dihedral_deg[0], ob.dihedral_deg[1]);
             else spec.sandbox.dihedral_deg = clamp(spec.sandbox.dihedral_deg + d * 165, sb.dihedral_deg[0], sb.dihedral_deg[1]);
@@ -262,8 +267,8 @@ function getSculptHandles() {
   if (g.wingletH > 0.002) {
     const wQuad = ir.quads.find((q) => q.role === 'winglet' && q.side > 0 && Math.abs(q.le_in[1]) > 0.002);
     const wPos = wQuad
-      ? toGL(wQuad.te_out[0], wQuad.te_out[1], wQuad.te_out[2])
-      : toGL(g.xTe2, g.halfSpan, g.z2 + Math.max(0.01, g.wingletH));
+      ? toGL(wQuad.te_out[0], wQuad.te_out[1], wQuad.te_out[2], clamp(Math.abs(wQuad.le_in[1]) / Math.max(0.02, g.halfSpan), 0, 1))
+      : toGL(g.xTe2, g.halfSpan, g.z2 + Math.max(0.01, g.wingletH), 1.0);
     handles.push({
       id: 'winglet',
       label: 'Winglet',
@@ -271,7 +276,7 @@ function getSculptHandles() {
       pos: wPos,
       axes: [
         {
-          dir: [0, 1, 0],
+          dir: rotAxis([0, 1, 0]),
           apply: (d) => {
             if (isO) spec.origami.winglet_height_mm = clamp(spec.origami.winglet_height_mm + d * 280, ob.winglet_height_mm[0], ob.winglet_height_mm[1]);
             else spec.sandbox.winglet_height_mm = clamp(spec.sandbox.winglet_height_mm + d * 280, sb.winglet_height_mm[0], sb.winglet_height_mm[1]);
@@ -679,7 +684,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261229-07', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-08', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {
@@ -929,6 +934,9 @@ function renderLoop(now) {
     const planeBuf = (!latest.ir.mat.brittle && latest.ir.tunnel.stressRatio > 0.72)
       ? buildVolumetricAircraftBuffers(latest.ir, simTime)
       : cachedPlaneGL;
+    const alphaRad = clampTunnelAlphaDeg(wtAlphaDeg) * DEG;
+    const planeModel = m4PitchGL(alphaRad);
+    const planeMvp = m4Mul(vp, planeModel);
     const ov = buildWindTunnelOverlays(latest.ir, { wtSpeed, wtAlphaDeg, slicePct, showFlow, showForces, showSlice, simTime });
     const ident = m4Identity();
     const hudOpts = {
@@ -951,8 +959,8 @@ function renderLoop(now) {
       gl.scissor(x, y, w, h);
       gl.clearColor(...pal.clearRgba);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      glEngine.drawBatch(planeBuf.tris, gl.TRIANGLES, vp, ident, 1.0);
-      glEngine.drawBatch(planeBuf.lines, gl.LINES, vp, ident, 0.0);
+      glEngine.drawBatch(planeBuf.tris, gl.TRIANGLES, planeMvp, planeModel, 1.0);
+      glEngine.drawBatch(planeBuf.lines, gl.LINES, planeMvp, planeModel, 0.0);
       glEngine.drawBatch(ov.lines, gl.LINES, vp, ident, 0.0);
       glEngine.drawBatch(ov.tris, gl.TRIANGLES, vp, ident, 1.0);
       drawHudOverlay(byId('hud-canvas'), latest.ir, pal, hudOpts);
@@ -961,10 +969,10 @@ function renderLoop(now) {
         ...hudOpts,
         preDraw2D: (ctx, w, h) => {
           drawScene2D(ctx, w, h, pal.clearRgba, [
-            { kind: 'tris',  data: planeBuf.tris,  mvp: vp, model: ident, shaded: true },
-            { kind: 'lines', data: planeBuf.lines, mvp: vp, model: ident, shaded: false },
-            { kind: 'lines', data: ov.lines,       mvp: vp, model: ident, shaded: false },
-            { kind: 'tris',  data: ov.tris,        mvp: vp, model: ident, shaded: true },
+            { kind: 'tris',  data: planeBuf.tris,  mvp: planeMvp, model: planeModel, shaded: true },
+            { kind: 'lines', data: planeBuf.lines, mvp: planeMvp, model: planeModel, shaded: false },
+            { kind: 'lines', data: ov.lines,       mvp: vp,       model: ident,      shaded: false },
+            { kind: 'tris',  data: ov.tris,        mvp: vp,       model: ident,      shaded: true },
           ]);
         },
       });
@@ -975,6 +983,7 @@ function renderLoop(now) {
         wtSpeed,
         wtAlphaDeg,
         slicePct,
+        showFlow,
         showForces,
         simTime,
       });
@@ -1203,24 +1212,41 @@ function init() {
   byId('chk-sculpt').addEventListener('change', (e) => {
     showSculpt = e.target.checked;
     byId('sculpt-hint').textContent = showSculpt
-      ? 'Hover handles to sculpt · Drag empty space to orbit'
-      : 'Drag to orbit · Scroll to zoom';
+      ? 'Drag handles to sculpt · Empty space to orbit'
+      : 'Drag orbit · Scroll zoom';
   });
   byId('chk-forces').addEventListener('change', (e) => { showForces = e.target.checked; });
   byId('chk-flow').addEventListener('change', (e) => { showFlow = e.target.checked; });
   byId('chk-orbit').addEventListener('change', (e) => { autoOrbit = e.target.checked; });
 
-  byId('wt-speed').addEventListener('input', (e) => {
+  const formatAlphaDeg = (deg) => `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+  const syncSlider = (el, b, val) => {
+    el.min = String(b.min);
+    el.max = String(b.max);
+    el.step = String(b.step);
+    el.value = String(val);
+  };
+  const wtSpeedEl = byId('wt-speed');
+  const wtAlphaEl = byId('wt-alpha');
+  const wtSliceEl = byId('wt-slice');
+  syncSlider(wtSpeedEl, TUNNEL_BOUNDS.speedMs, wtSpeed);
+  syncSlider(wtAlphaEl, TUNNEL_BOUNDS.alphaDeg, wtAlphaDeg);
+  syncSlider(wtSliceEl, TUNNEL_BOUNDS.slicePct, slicePct);
+  byId('wt-speed-val').textContent = `${wtSpeed.toFixed(1)} m/s`;
+  byId('wt-alpha-val').textContent = formatAlphaDeg(wtAlphaDeg);
+  byId('wt-slice-val').textContent = `${slicePct}%`;
+
+  wtSpeedEl.addEventListener('input', (e) => {
     wtSpeed = Number(e.target.value);
     byId('wt-speed-val').textContent = `${wtSpeed.toFixed(1)} m/s`;
     recompute();
   });
-  byId('wt-alpha').addEventListener('input', (e) => {
-    wtAlphaDeg = Number(e.target.value);
-    byId('wt-alpha-val').textContent = `${wtAlphaDeg.toFixed(1)}°`;
+  wtAlphaEl.addEventListener('input', (e) => {
+    wtAlphaDeg = clampTunnelAlphaDeg(Number(e.target.value));
+    byId('wt-alpha-val').textContent = formatAlphaDeg(wtAlphaDeg);
     recompute();
   });
-  byId('wt-slice').addEventListener('input', (e) => {
+  wtSliceEl.addEventListener('input', (e) => {
     slicePct = Number(e.target.value);
     byId('wt-slice-val').textContent = `${slicePct}%`;
   });

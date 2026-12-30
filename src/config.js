@@ -15,6 +15,21 @@ export const SHEETS = Object.freeze({
   a4:     Object.freeze({ id: 'a4',     label: 'A4 Sheet',  widthMm: 210.0, lengthMm: 297.0 }),
 });
 
+/** Single source of truth for Wind Tunnel & Airfoil slider ranges and clamping bounds. */
+export const TUNNEL_BOUNDS = Object.freeze({
+  speedMs:  Object.freeze({ min: 2,  max: 18, step: 0.5, default: 7.0 }),
+  alphaDeg: Object.freeze({ min: -6, max: 26, step: 0.5, default: 7.0 }),
+  slicePct: Object.freeze({ min: 5,  max: 92, step: 1,   default: 38 }),
+});
+
+export function clampTunnelSpeed(speedMs) {
+  return Math.max(TUNNEL_BOUNDS.speedMs.min, Math.min(TUNNEL_BOUNDS.speedMs.max, speedMs));
+}
+
+export function clampTunnelAlphaDeg(deg) {
+  return Math.max(TUNNEL_BOUNDS.alphaDeg.min, Math.min(TUNNEL_BOUNDS.alphaDeg.max, deg));
+}
+
 /**
  * Sheet materials spanning ductile papers (elastic flex -> crease buckling)
  * and rigid brittle materials (low flex -> sudden fracture).

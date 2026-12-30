@@ -6,8 +6,8 @@
  * edge-length isometry, area conservation, and step-to-step continuity.
  */
 
-import { clamp } from './math.js?v=20261229-07';
-import { DEG } from './config.js?v=20261229-07';
+import { clamp } from './math.js?v=20261229-08';
+import { DEG } from './config.js?v=20261229-08';
 
 const EPS = 1e-4;
 const MIN_FACE_AREA = 0.02; // mm^2; drop degenerate numerical slivers

@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-title" content="Paper Studio" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232563eb'/%3E%3Cpath d='M19 5L10.5 13.5M19 5L14 19L10.5 13.5L5 10L19 5Z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <title>Paper Studio | 3D Aerodynamics &amp; Origami Wind Tunnel</title>
-  <link rel="stylesheet" href="./styles.css?v=20261229-07" />
+  <link rel="stylesheet" href="./styles.css?v=20261229-08" />
   <style>
     :root {
       --background: #f5f2eb;
@@ -238,30 +238,30 @@
             <canvas id="hud-canvas" class="absolute inset-0 w-full h-full z-10 cursor-grab" style="touch-action:none"></canvas>
             <div class="absolute left-2 right-2 bottom-2 z-20 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] text-xs">
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]" title="Horizontal wind-tunnel airflow speed V∞ (shared by Wind Tunnel and Airfoil)">
                   <span>Airspeed</span>
-                  <input id="wt-speed" type="range" min="2" max="18" step="0.5" value="7" class="w-20 sm:w-24" />
+                  <input id="wt-speed" type="range" min="2" max="18" step="0.5" value="7" class="w-20" />
                   <span id="wt-speed-val" class="font-mono text-[var(--foreground)] w-14">7.0 m/s</span>
                 </label>
-                <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
-                  <span>Pitch α</span>
-                  <input id="wt-alpha" type="range" min="-6" max="26" step="0.5" value="7" class="w-20 sm:w-24" />
-                  <span id="wt-alpha-val" class="font-mono text-[var(--foreground)] w-10">7.0°</span>
+                <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]" title="Angle of attack (α): aircraft nose-up pitch relative to horizontal airflow V∞ (shared by Wind Tunnel and Airfoil)">
+                  <span>Pitch / AoA α</span>
+                  <input id="wt-alpha" type="range" min="-6" max="26" step="0.5" value="7" class="w-20" />
+                  <span id="wt-alpha-val" class="font-mono text-[var(--foreground)] w-12">+7.0°</span>
                 </label>
               </div>
-              <div id="sculpt-hint" class="hidden sm:block font-mono text-[var(--muted-foreground)]">Drag to orbit · Scroll to zoom</div>
+              <div id="sculpt-hint" class="hidden sm:block font-mono text-[var(--muted-foreground)]">Drag orbit · Scroll zoom</div>
             </div>
           </div>
 
           <div id="slice-panel" class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden shrink-0">
             <div class="px-3 py-1.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
-                <span class="font-semibold text-[var(--foreground)] whitespace-nowrap">Airfoil</span>
+                <span class="font-semibold text-[var(--foreground)] whitespace-nowrap" title="2D cross-section of the 3D aircraft at Span Cut, pitched by the same Angle of Attack (α) in horizontal airflow V∞">Airfoil</span>
                 <span id="slice-meta" class="font-mono text-[var(--muted-foreground)] truncate">--</span>
               </div>
               <label class="flex items-center gap-1.5 text-[var(--muted-foreground)] shrink-0">
                 <span>Span Cut</span>
-                <input id="wt-slice" type="range" min="5" max="92" step="1" value="38" class="w-20 sm:w-24" />
+                <input id="wt-slice" type="range" min="5" max="92" step="1" value="38" class="w-20" />
                 <span id="wt-slice-val" class="font-mono text-[var(--foreground)] w-9">38%</span>
               </label>
             </div>
@@ -345,6 +345,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./src/main.js?v=20261229-07"></script>
+  <script type="module" src="./src/main.js?v=20261229-08"></script>
 </body>
 </html>
