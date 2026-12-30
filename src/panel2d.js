@@ -11,7 +11,7 @@
  *   - Smooth adaptive RK4 streamlines colored and paced by local Bernoulli speed
  */
 
-import { clamp } from './math.js?v=20261229-05';
+import { clamp } from './math.js?v=20261229-06';
 
 const TWO_PI = 2 * Math.PI;
 const INV_2PI = 1 / TWO_PI;
@@ -93,8 +93,8 @@ export function buildAirfoilPanels({
 
   const camberY = (u) => {
     const baseCam = 4.0 * camber * u * (1 - u);
-    const teBlend = smoothStep((u - 0.72) / 0.10);
-    const teLift = u > 0.72 ? teBlend * (u - 0.75) * Math.sin(elevRad) : 0;
+    const teBlend = smoothStep((u - 0.72) / 0.08);
+    const teLift = u > 0.72 ? teBlend * (u - 0.72) * Math.sin(elevRad) : 0;
     return baseCam + teLift;
   };
 

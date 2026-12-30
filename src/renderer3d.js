@@ -4,9 +4,9 @@
  * stress contour isolines, speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-05';
-import { DEG } from './config.js?v=20261229-05';
-import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-05';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-06';
+import { DEG } from './config.js?v=20261229-06';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-06';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -335,8 +335,32 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
       const gy = le[1] + u * (te[1] - le[1]);
       const gz = le[2] + u * (te[2] - le[2]);
       // Multiply spanwise edge by sideSign so port (side=-1) and starboard (side=+1) normals mirror cleanly upward (+z)
-      const nDir = unit3(cross3(sub3(te, le), sc3(sub3(q.le_out, q.le_in), sideSign)));
-      const sf = (q.role === 'wing' || q.role === 'nose_fold') ? clamp(Math.abs(gy) / hs, 0, 1) : (q.role === 'winglet' ? 1.0 : 0.0);
+      let nDir = unit3(cross3(sub3(te, le), sc3(sub3(q.le_out, q.le_in), sideSign)));
+      const isHoriz = q.role === 'wing' || q.role === 'nose_fold' || q.role === 'tail' || q.role === 'canard';
+      // Weld left/right centerline edges vertically so dorsal ridges and flat flying wings show zero seam gap
+      if (isHoriz && Math.abs(gy) < 1e-5) {
+        nDir = unit3([nDir[0], 0, nDir[2]]);
+      }
+      const sf = isHoriz
+        ? clamp(Math.abs(gy) / hs, 0, 1)
+        : (q.role === 'winglet' ? clamp(Math.abs(q.le_in[1]) / hs, 0, 1) : 0.0);
+      let dzConform = 0;
+      if (q.conformWing) {
+        const wingSec = sampleWingSectionAtSpan(ir, sf);
+        if (gx >= wingSec.xLe && gx <= wingSec.xTe) {
+          const uW = clamp((gx - wingSec.xLe) / Math.max(0.01, wingSec.chordM), 0, 1);
+          dzConform = evalSectionOffsetAndHalfThick(uW, wingSec.chordM, {
+            role: 'wing',
+            camber: wingSec.camber,
+            elevRad: wingSec.elevRad,
+            layers: wingSec.layers,
+            thickM: ir.mass.thickM,
+            isSandbox: Boolean(ir.isSandbox),
+            keelH: ir.geom.keelH,
+            spanFrac: sf,
+          }).dzCenter;
+        }
+      }
       const prof = evalSectionOffsetAndHalfThick(u, chord, {
         role: q.role,
         camber: q.camber,
@@ -348,7 +372,7 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
         spanFrac: sf,
       });
       const off = prof.dzCenter + sideMul * prof.halfThickM;
-      return toGL(gx + nDir[0] * off, gy + nDir[1] * off, gz + nDir[2] * off, sf);
+      return toGL(gx + nDir[0] * off, gy + nDir[1] * off, gz + dzConform + nDir[2] * off, sf);
     };
 
     const stressAt = (u, v) => {
@@ -501,6 +525,27 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     const wingletDamp = 1.0 - 0.58 * clamp(g.wingletH / Math.max(0.025, hs * 0.30), 0, 1);
     const flowRate = 0.035 + wtSpeed * 0.022;
 
+    const sampleDorsalAboveWing = (gx, absY, zBaseWing) => {
+      let maxH = 0;
+      const yCut = absY * hs;
+      for (const q of ir.quads) {
+        if (q.role !== 'nose_fold' || q.side < 0) continue;
+        const yMin = Math.min(q.le_in[1], q.te_in[1], q.le_out[1], q.te_out[1]);
+        const yMax = Math.max(q.le_in[1], q.te_in[1], q.le_out[1], q.te_out[1]);
+        if (yCut < yMin - 0.002 || yCut > yMax + 0.002) continue;
+        const v = Math.abs(yMax - yMin) > 1e-5 ? clamp((yCut - yMin) / (yMax - yMin), 0, 1) : 0;
+        const x0 = q.le_in[0] * (1 - v) + q.le_out[0] * v;
+        const x1 = q.te_in[0] * (1 - v) + q.te_out[0] * v;
+        if (gx < x0 - 0.005 || gx > x1 + 0.005) continue;
+        const uQ = clamp((gx - x0) / Math.max(0.005, x1 - x0), 0, 1);
+        const zIn = q.le_in[2] * (1 - uQ) + q.te_in[2] * uQ;
+        const zOut = q.le_out[2] * (1 - uQ) + q.te_out[2] * uQ;
+        const zQ = zIn * (1 - v) + zOut * v;
+        maxH = Math.max(maxH, zQ - zBaseWing);
+      }
+      return clamp(maxH, 0, 0.025);
+    };
+
     for (let ci = 0; ci < yFracs.length; ci++) {
       const yf = yFracs[ci];
       const absY = Math.min(1, Math.abs(yf));
@@ -540,7 +585,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
             gz -= g.keelH * 0.72 * (1 - absY / 0.28) * keelEnv;
           }
 
-          const teStart = xLeLoc + 0.68 * chordLoc;
+          const teStart = xLeLoc + 0.72 * chordLoc;
           if (gx > teStart && !isTip) {
             const aftTe = (gx - teStart) / len;
             gz += Math.sin(secLoc.elevRad) * Math.min(0.95, aftTe * 1.55) * 0.058;
@@ -549,12 +594,14 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
           const aft = Math.max(0, (gx - xLeLoc) / len);
           gz -= aft * (Math.sin(Math.max(-0.1, alphaR)) * 0.048 + inducedSlope * 0.14);
 
-          // C-infinity smooth wing & dorsal-spine clearance envelope (no sharp kinks)
+          // C-infinity smooth wing & actual compiled dorsal-spine clearance envelope (no sharp kinks)
           if (!isTip && uWing > -0.25 && uWing < 1.25) {
             const uCl = clamp(uWing, 0, 1);
             const envW = Math.exp(-Math.pow(Math.max(0, -uWing, uWing - 1) / 0.14, 2));
-            const zWing = zDihedLoc + 4.0 * secLoc.camber * chordLoc * uCl * (1 - uCl) + (uCl > 0.78 ? (uCl - 0.78) * chordLoc * Math.sin(secLoc.elevRad) : 0);
-            const dorsalBump = (zBase > 0 && absY < 0.25) ? 0.018 * Math.sin(uCl * Math.PI) * (1 - absY / 0.25) : 0;
+            const teBlend = uCl > 0.72 ? clamp((uCl - 0.72) / 0.08, 0, 1) : 0;
+            const teSmooth = teBlend * teBlend * (3 - 2 * teBlend);
+            const zWing = zDihedLoc + 4.0 * secLoc.camber * chordLoc * uCl * (1 - uCl) + (uCl > 0.72 ? teSmooth * (uCl - 0.72) * chordLoc * Math.sin(secLoc.elevRad) : 0);
+            const dorsalBump = zBase > 0 ? sampleDorsalAboveWing(gx, absY, zDihedLoc) : 0;
             const eps = 0.0045;
             if (zBase > 0) {
               const lim = zWing + dorsalBump + 0.008;

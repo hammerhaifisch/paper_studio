@@ -153,7 +153,7 @@ export const PRESETS = Object.freeze([
     mode: 'origami',
     fbw: null,
     tagline: 'Spear dart with deep V-keel for a fast, straight glide.',
-    origami: { family: 'dart', nose_fold_ratio: 0.50, nose_lock_layers: 1, wing_span_ratio: 0.56, sweep_deg: 68, keel_depth_mm: 24, dihedral_deg: 7.5, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 5.2, camber_pct: 1.0, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
+    origami: { family: 'dart', nose_fold_ratio: 0.50, nose_lock_layers: 3, wing_span_ratio: 0.56, sweep_deg: 68, keel_depth_mm: 24, dihedral_deg: 7.5, winglet_height_mm: 0, winglet_cant_deg: 0, elevator_deg: 5.2, camber_pct: 1.0, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
   },
   {
     id: 'distance_glider',
@@ -230,7 +230,7 @@ export const PRESETS = Object.freeze([
     mode: 'origami',
     fbw: '42° diamond wings, aft stabilators, and twin 27.5° outward-canted tails.',
     tagline: '42° clipped diamond wings, aft stabilators, and twin outward-canted stealth tails.',
-    origami: { family: 'f22', nose_fold_ratio: 0.42, nose_lock_layers: 2, wing_span_ratio: 0.68, sweep_deg: 42, keel_depth_mm: 14, dihedral_deg: 3.5, winglet_height_mm: 18, winglet_cant_deg: 27.5, elevator_deg: 5.0, camber_pct: 0.6, canard_ratio: 0, trailing_sawtooth: 0.38, landmark_snap: true },
+    origami: { family: 'f22', nose_fold_ratio: 0.42, nose_lock_layers: 3, wing_span_ratio: 0.68, sweep_deg: 42, keel_depth_mm: 14, dihedral_deg: 3.5, winglet_height_mm: 18, winglet_cant_deg: 27.5, elevator_deg: 5.0, camber_pct: 0.6, canard_ratio: 0, trailing_sawtooth: 0.38, landmark_snap: true },
   },
   {
     id: 'f117_nighthawk',
@@ -286,7 +286,7 @@ export const PRESETS = Object.freeze([
     fbw: null,
     tagline: 'High-aspect cambered balsa T-tail sailplane. Raise airspeed to test brittle cracking, or use Auto-Fix to convert to origami.',
     origami: { family: 'glider', nose_fold_ratio: 0.40, nose_lock_layers: 3, wing_span_ratio: 0.70, sweep_deg: 24, keel_depth_mm: 18, dihedral_deg: 8.0, winglet_height_mm: 12, winglet_cant_deg: 0, elevator_deg: 5.5, camber_pct: 3.4, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
-    sandbox: { wingspan_mm: 320, root_chord_mm: 78, tip_chord_mm: 40, sweep_deg: 8, dihedral_deg: 8.0, camber_pct: 4.5, tail_span_mm: 112, fin_height_mm: 34, winglet_height_mm: 0, elevator_deg: 4.0, ballast_grams: 8.5, ballast_x_pct: 2 },
+    sandbox: { wingspan_mm: 320, root_chord_mm: 78, tip_chord_mm: 40, sweep_deg: 8, dihedral_deg: 8.0, camber_pct: 4.5, tail_span_mm: 112, fin_height_mm: 34, winglet_height_mm: 0, elevator_deg: 4.0, ballast_grams: 7.8, ballast_x_pct: 4 },
   },
 ]);
 

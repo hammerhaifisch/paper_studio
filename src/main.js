@@ -3,7 +3,7 @@
  * 3-column Origami view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-05';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-06';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261229-05';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-05';
-import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-05';
+} from './config.js?v=20261229-06';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-06';
+import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-06';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,9 +29,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261229-05';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-05';
-import { renderSimulationGuide } from './guide.js?v=20261229-05';
+} from './renderer3d.js?v=20261229-06';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-06';
+import { renderSimulationGuide } from './guide.js?v=20261229-06';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -260,11 +260,15 @@ function getSculptHandles() {
   ];
 
   if (g.wingletH > 0.002) {
+    const wQuad = ir.quads.find((q) => q.role === 'winglet' && q.side > 0 && Math.abs(q.le_in[1]) > 0.002);
+    const wPos = wQuad
+      ? toGL(wQuad.te_out[0], wQuad.te_out[1], wQuad.te_out[2])
+      : toGL(g.xTe2, g.halfSpan, g.z2 + Math.max(0.01, g.wingletH));
     handles.push({
       id: 'winglet',
       label: 'Winglet',
       valueText: () => `Winglet ${Math.round(isO ? spec.origami.winglet_height_mm : spec.sandbox.winglet_height_mm)} mm`,
-      pos: toGL(g.xTe2, g.halfSpan, g.z2 + Math.max(0.01, g.wingletH)),
+      pos: wPos,
       axes: [
         {
           dir: [0, 1, 0],
@@ -675,7 +679,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261229-05', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-06', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {

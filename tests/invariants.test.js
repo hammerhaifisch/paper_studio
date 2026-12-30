@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { DEFAULT_SHEET_ID, DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS } from '../src/config.js';
-import { applyCoachFix, evaluateAll } from '../src/physics.js';
+import { applyCoachFix, compileAirframe, evaluateAll } from '../src/physics.js';
 import { autoFixOrigami, renderOrigamiStepDiagram } from '../src/origami.js';
 import { simulateOrigamiBlueprint, verifyOrigamiSimulation } from '../src/origami_sim.js';
 import { buildVolumetricAircraftBuffers, buildWindTunnelOverlays } from '../src/renderer3d.js';
@@ -174,16 +174,16 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
           const gMatch = after.match(/<g filter="[^"]+">([\s\S]*?)<\/g>/);
           assert.ok(gMatch, `b2_spirit (${sheet.id}) dorsal_ridge AFTER missing <g filter=...> group`);
           const gBody = gMatch[1];
-          for (const lm of gBody.matchAll(/<line\b[^>]*x1="(-?\d+(?:\.\d+)?)"[^>]*x2="(-?\d+(?:\.\d+)?)"/g)) {
-            const lx1 = Number(lm[1]);
-            const lx2 = Number(lm[2]);
-            const isInteriorVert = Math.abs(lx1 - lx2) < 0.5 && lx1 > 28 && lx1 < 212 && Math.abs(lx1 - 120) > 2;
-            assert.equal(isInteriorVert, false, `b2_spirit (${sheet.id}) dorsal_ridge AFTER has interior vertical seam at x=${lx1}`);
-          }
           const lastWingFillIdx = gBody.lastIndexOf('stroke="none"/>');
           assert.ok(lastWingFillIdx >= 0, `b2_spirit (${sheet.id}) dorsal_ridge AFTER missing wing fill polygon`);
           const ridgeIdx = gBody.indexOf('fill-opacity="0.16"', lastWingFillIdx);
           const topSkinTail = gBody.slice(lastWingFillIdx, ridgeIdx >= 0 ? ridgeIdx : undefined);
+          for (const lm of topSkinTail.matchAll(/<line\b[^>]*x1="(-?\d+(?:\.\d+)?)"[^>]*x2="(-?\d+(?:\.\d+)?)"/g)) {
+            const lx1 = Number(lm[1]);
+            const lx2 = Number(lm[2]);
+            const isInteriorVert = Math.abs(lx1 - lx2) < 0.5 && lx1 > 28 && lx1 < 212 && Math.abs(lx1 - 120) > 2;
+            assert.equal(isInteriorVert, false, `b2_spirit (${sheet.id}) dorsal_ridge AFTER top skin has interior vertical seam at x=${lx1}`);
+          }
           const lineCount = (topSkinTail.match(/<line\b/g) || []).length;
           assert.ok(lineCount <= 22, `b2_spirit (${sheet.id}) dorsal_ridge AFTER top-skin tail has too many lines (${lineCount} > 22)`);
         }
@@ -232,14 +232,6 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
     assert.equal(vtailStep.afterState.faces.length, vtailStep.beforeState.faces.length, `${id} inboard V-tail step must preserve face count`);
   }
 
-  const spanChecked = new Set([
-    'b2_spirit', 'f117_nighthawk', 'f22_raptor', 'space_shuttle', 'classic_dart',
-    'eurofighter_typhoon', 'canard_wing', 'sky_king', 'sr71_blackbird', 'x29_forward', 'concorde_delta',
-  ]);
-  const lenChecked = new Set([
-    'b2_spirit', 'f117_nighthawk', 'f22_raptor', 'space_shuttle', 'classic_dart',
-    'sky_king', 'sr71_blackbird', 'x29_forward',
-  ]);
   const ridgeChecked = new Set(['b2_spirit', 'f117_nighthawk', 'space_shuttle']);
 
   for (const sheet of Object.values(SHEETS)) {
@@ -251,14 +243,10 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
       const rep = ir.origamiReport;
       const physSpanMm = ir.geom.halfSpan * 2000;
       const physLenMm = ir.geom.length * 1000;
-      if (spanChecked.has(preset.id)) {
-        const dSpan = Math.abs(rep.final_dims_mm.spanMm - physSpanMm);
-        assert.ok(dSpan <= 14, `${preset.id} (${sheet.id}) span mismatch ${dSpan.toFixed(1)} mm (sim=${rep.final_dims_mm.spanMm.toFixed(1)}, phys=${physSpanMm.toFixed(1)})`);
-      }
-      if (lenChecked.has(preset.id)) {
-        const dLen = Math.abs(rep.final_dims_mm.lengthMm - physLenMm);
-        assert.ok(dLen <= 15, `${preset.id} (${sheet.id}) length mismatch ${dLen.toFixed(1)} mm (sim=${rep.final_dims_mm.lengthMm.toFixed(1)}, phys=${physLenMm.toFixed(1)})`);
-      }
+      const dSpan = Math.abs(rep.final_dims_mm.spanMm - physSpanMm);
+      const dLen = Math.abs(rep.final_dims_mm.lengthMm - physLenMm);
+      assert.ok(dSpan <= 6, `${preset.id} (${sheet.id}) span mismatch ${dSpan.toFixed(1)} mm (sim=${rep.final_dims_mm.spanMm.toFixed(1)}, phys=${physSpanMm.toFixed(1)})`);
+      assert.ok(dLen <= 3, `${preset.id} (${sheet.id}) length mismatch ${dLen.toFixed(1)} mm (sim=${rep.final_dims_mm.lengthMm.toFixed(1)}, phys=${physLenMm.toFixed(1)})`);
       const finalStep = rep.steps.at(-1);
       if (ridgeChecked.has(preset.id)) {
         const fp = finalStep.afterState.frontProfile;
@@ -268,6 +256,30 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
       assert.equal(finalSvg.includes('FRONT PROFILE'), true, `${preset.id} (${sheet.id}) final SVG must render FRONT PROFILE`);
       assert.equal(finalSvg.includes('NaN'), false, `${preset.id} (${sheet.id}) final SVG contains NaN`);
     }
+  }
+
+  // Origami slider responsiveness across all 13 presets via compileAirframe (Letter)
+  for (const preset of origamiPresets) {
+    const mk = (ov) => ({ ...specFromPreset(preset), origami: { ...preset.origami, ...ov } });
+    const base = compileAirframe(mk({}), 7.0, 7.0).origamiReport;
+    const lockNext = preset.origami.nose_lock_layers === 4 ? 1 : Math.min(4, preset.origami.nose_lock_layers + 2);
+    const lockRep = compileAirframe(mk({ nose_lock_layers: lockNext }), 7.0, 7.0).origamiReport;
+    const sweepNext = preset.origami.sweep_deg < 0 ? -15 : Math.min(72, preset.origami.sweep_deg + 8);
+    const swRep = compileAirframe(mk({ sweep_deg: sweepNext }), 7.0, 7.0).origamiReport;
+    const wlNext = preset.origami.winglet_height_mm > 2 ? 0 : 14;
+    const wlRep = compileAirframe(mk({ winglet_height_mm: wlNext }), 7.0, 7.0).origamiReport;
+
+    const lockChg = Math.abs(lockRep.massProps.cgFracX - base.massProps.cgFracX) > 0.003
+      || lockRep.steps.length !== base.steps.length
+      || Math.abs(lockRep.final_dims_mm.lengthMm - base.final_dims_mm.lengthMm) > 1;
+    const swChg = JSON.stringify(swRep.creases) !== JSON.stringify(base.creases)
+      || Math.abs(swRep.final_dims_mm.spanMm - base.final_dims_mm.spanMm) > 0.5
+      || Math.abs(swRep.massProps.cgFracX - base.massProps.cgFracX) > 0.002;
+    const wlChg = wlRep.steps.length !== base.steps.length
+      || Math.abs(wlRep.final_dims_mm.spanMm - base.final_dims_mm.spanMm) > 0.5;
+    assert.equal(lockChg, true, `${preset.id}: nose_lock_layers must update folded geometry/CG/steps`);
+    assert.equal(swChg, true, `${preset.id}: sweep_deg must update creases/span/CG`);
+    assert.equal(wlChg, true, `${preset.id}: winglet_height_mm must update steps/span`);
   }
 
   const srFaces = evaluateAll(specFromPreset(getPreset('sr71_blackbird')), 7.0, 7.0).ir.origamiReport.steps.at(-1).afterState.faces;
@@ -313,11 +325,93 @@ test('autoFixOrigami repairs both 3D Sandbox and over-constrained Origami design
 });
 
 test('high airspeed triggers structural buckling on 60 gsm paper and cracking on brittle balsa', () => {
+  const skyKingCruise = evaluateAll(specFromPreset(getPreset('sky_king')), 7.0, 7.0);
+  assert.equal(skyKingCruise.ir.tunnel.failureMode, 'bending');
+
   const skyKing = evaluateAll(specFromPreset(getPreset('sky_king')), 16.0, 7.0);
   assert.equal(skyKing.ir.tunnel.failureMode, 'buckled');
 
   const balsa = evaluateAll(specFromPreset(getPreset('balsa_glider')), 18.0, 14.0);
   assert.equal(balsa.ir.tunnel.failureMode, 'cracked');
+});
+
+test('3D airframes are watertight across all 14 presets with zero slits, zero floating quads, and anchored centerline fins', () => {
+  const ptTriDist = (p, a, b, c) => {
+    const sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
+    const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+    const d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return Math.hypot(...ap);
+    const bp = sub(p, b);
+    const d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return Math.hypot(...bp);
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+      const v = d1 / (d1 - d3);
+      return Math.hypot(p[0] - (a[0] + v * ab[0]), p[1] - (a[1] + v * ab[1]), p[2] - (a[2] + v * ab[2]));
+    }
+    const cp = sub(p, c);
+    const d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return Math.hypot(...cp);
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+      const w = d2 / (d2 - d6);
+      return Math.hypot(p[0] - (a[0] + w * ac[0]), p[1] - (a[1] + w * ac[1]), p[2] - (a[2] + w * ac[2]));
+    }
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+      const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+      const bc = sub(c, b);
+      return Math.hypot(p[0] - (b[0] + w * bc[0]), p[1] - (b[1] + w * bc[1]), p[2] - (b[2] + w * bc[2]));
+    }
+    const denom = 1 / (va + vb + vc);
+    const v = vb * denom, w = vc * denom;
+    return Math.hypot(p[0] - (a[0] + ab[0] * v + ac[0] * w), p[1] - (a[1] + ab[1] * v + ac[1] * w), p[2] - (a[2] + ab[2] * v + ac[2] * w));
+  };
+  const ptQuadDist = (p, q) => Math.min(ptTriDist(p, q.le_in, q.te_in, q.te_out), ptTriDist(p, q.le_in, q.te_out, q.le_out));
+
+  for (const addDihed of [0, 5]) {
+    for (const preset of PRESETS) {
+      const spec = specFromPreset(preset);
+      if (spec.mode === 'origami') spec.origami.dihedral_deg += addDihed;
+      else spec.sandbox.dihedral_deg += addDihed;
+      const ir = compileAirframe(spec, 7.0, 7.0);
+
+      if (ir.geom.keelH < 0.001) {
+        const minY = Math.min(...ir.quads.filter((q) => q.role === 'wing' && q.side === 1).map((q) => Math.min(Math.abs(q.le_in[1]), Math.abs(q.te_in[1]))));
+        assert.ok(minY <= 0.0005, `${preset.id} (+${addDihed}°): centerline slit ${(minY * 1000).toFixed(2)} mm`);
+      }
+
+      for (const q of ir.quads) {
+        if (q.role === 'nose_fold') {
+          for (const [name, pt] of [['le_out', q.le_out], ['te_out', q.te_out]]) {
+            const d = Math.min(...ir.quads.filter((w) => w !== q && (w.role === 'wing' || w.role === 'nose_fold' || w.role === 'keel')).map((w) => ptQuadDist(pt, w)));
+            assert.ok(d < 0.001, `${preset.id} (+${addDihed}°): nose_fold.${name} gap ${(d * 1000).toFixed(2)} mm`);
+          }
+        }
+        if (q.role === 'winglet') {
+          for (const [name, pt] of [['le_in', q.le_in], ['te_in', q.te_in]]) {
+            const d = Math.min(...ir.quads.filter((w) => w !== q && w.role !== 'winglet').map((w) => ptQuadDist(pt, w)));
+            assert.ok(d < 0.001, `${preset.id} (+${addDihed}°): winglet.${name} gap ${(d * 1000).toFixed(2)} mm`);
+          }
+        }
+      }
+
+      // Centerline vertical fins (sf = 0) must stay rigidly anchored when wings flex
+      if (addDihed === 0 && ir.quads.some((q) => q.role === 'winglet' && Math.abs(q.le_in[1]) < 1e-4)) {
+        const m0 = buildVolumetricAircraftBuffers(ir, 0).tris;
+        const mF = buildVolumetricAircraftBuffers(ir, 0.03).tris;
+        let checked = 0;
+        for (let i = 0; i < m0.length; i += 10) {
+          if (Math.abs(m0[i + 2]) < 0.0005 && m0[i + 1] > 0.025) {
+            assert.ok(Math.abs(mF[i + 1] - m0[i + 1]) < 1e-5, `${preset.id}: centerline fin vertex flexed under wing load`);
+            checked++;
+          }
+        }
+        assert.ok(checked > 0, `${preset.id}: expected centerline fin vertices to check flex anchoring`);
+      }
+    }
+  }
 });
 
 test('3D aircraft mesh is bilaterally symmetric across the centerline for all 14 presets', () => {
@@ -495,30 +589,79 @@ test('2D Integral Boundary Layer solver matches low-Re flat-plate scaling and de
 test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable, and reports honest view-aware bounds', () => {
   const fbwIds = new Set(['f117_nighthawk', 'b2_spirit', 'x29_forward']);
 
-  for (const preset of PRESETS) {
-    const spec = specFromPreset(preset);
-    const fast = evaluateAll(spec, 7.0, 7.0);
-    const res = evaluateTier1(spec, 7.0, 7.0);
+  for (const sheet of Object.values(SHEETS)) {
+    for (const preset of PRESETS) {
+      const spec = specFromPreset(preset);
+      spec.paper.sheet = sheet.id;
+      const fast = evaluateAll(spec, 7.0, 7.0);
+      const res = evaluateTier1(spec, 7.0, 7.0);
 
-    // Must survive Structured Clone (Web Worker postMessage contract)
-    const cloned = structuredClone(res);
-    assert.equal(cloned.fidelity, 'tier1', `${preset.id}: expected tier1 fidelity`);
-    assert.ok(cloned.ir.derivs.vlmPanels >= 40, `${preset.id}: expected full 3D VLM lattice`);
-    assert.ok(Number.isFinite(cloned.overall), `${preset.id}: overall must be finite`);
-    assert.ok(cloned.boundsByView.studio && cloned.boundsByView.matrix, `${preset.id}: expected studio & matrix bounds`);
+      // Must survive Structured Clone (Web Worker postMessage contract)
+      const cloned = structuredClone(res);
+      assert.equal(cloned.fidelity, 'tier1', `${preset.id} (${sheet.id}): expected tier1 fidelity`);
+      assert.ok(cloned.ir.derivs.vlmPanels >= 40, `${preset.id} (${sheet.id}): expected full 3D VLM lattice`);
+      assert.ok(Number.isFinite(cloned.overall), `${preset.id} (${sheet.id}): overall must be finite`);
+      assert.ok(cloned.boundsByView.studio && cloned.boundsByView.matrix, `${preset.id} (${sheet.id}): expected studio & matrix bounds`);
 
-    // Tier-1 must tighten Wind Tunnel bounds relative to Fast Preview at operating trim across every preset
-    assert.ok(
-      cloned.boundsByView.studio.rangeE < fast.boundsByView.studio.rangeE,
-      `${preset.id}: Tier-1 WT bounds (${cloned.boundsByView.studio.rangeE}%) should tighten vs Fast Preview (${fast.boundsByView.studio.rangeE}%)`,
-    );
+      // Realistic static margins and swept-wing dihedral/sweep roll stability
+      assert.ok(cloned.ir.derivs.staticMarginPct <= 40, `${preset.id} (${sheet.id}): static margin too high (${cloned.ir.derivs.staticMarginPct.toFixed(1)}%)`);
+      if (Math.abs(cloned.ir.geom.sweepDeg) > 15) {
+        assert.ok(cloned.ir.derivs.clBeta < -0.005, `${preset.id} (${sheet.id}): expected negative Cl_beta, got ${cloned.ir.derivs.clBeta.toFixed(4)}`);
+      }
 
-    // Authentic FBW instability preserved under 3D VLM
-    assert.equal(
-      cloned.eigen.fbwUnstable,
-      fbwIds.has(preset.id),
-      `${preset.id}: unexpected FBW stability state (SM=${cloned.ir.derivs.staticMarginPct.toFixed(1)}%, CnB=${cloned.ir.derivs.cnBeta.toFixed(3)})`,
-    );
+      // Tier-1 must tighten Wind Tunnel bounds relative to Fast Preview at operating trim across every preset
+      assert.ok(
+        cloned.boundsByView.studio.rangeE < fast.boundsByView.studio.rangeE,
+        `${preset.id} (${sheet.id}): Tier-1 WT bounds (${cloned.boundsByView.studio.rangeE}%) should tighten vs Fast Preview (${fast.boundsByView.studio.rangeE}%)`,
+      );
+
+      // Authentic FBW instability preserved under 3D VLM on both Letter and A4
+      assert.equal(
+        cloned.eigen.fbwUnstable,
+        fbwIds.has(preset.id),
+        `${preset.id} (${sheet.id}): unexpected FBW state (SM=${cloned.ir.derivs.staticMarginPct.toFixed(1)}%, cmA=${cloned.ir.derivs.cmAlpha.toFixed(3)}, CnB=${cloned.ir.derivs.cnBeta.toFixed(3)})`,
+      );
+    }
+
+    // Canard_wing NP moves smoothly and monotonically forward with canard_ratio (zero coplanar VLM spikes)
+    const canardNps = [0.16, 0.20, 0.24, 0.28].map((cr) => {
+      const cs = specFromPreset(getPreset('canard_wing'));
+      cs.paper.sheet = sheet.id;
+      cs.origami.canard_ratio = cr;
+      const r = evaluateTier1(cs, 7.0, 7.0);
+      return r.ir.derivs.npX / r.ir.mass.length;
+    });
+    for (let i = 1; i < canardNps.length; i++) {
+      assert.ok(
+        canardNps[i] < canardNps[i - 1],
+        `canard_wing (${sheet.id}): expected monotonic forward NP shift, got ${canardNps.map((v) => (v * 100).toFixed(2)).join(' -> ')}`,
+      );
+    }
+
+    // B-2 folded mass accounts for trimmed offcuts (< 85% uncut sheet) and stays intact at cruise
+    const b2BaseSpec = specFromPreset(getPreset('b2_spirit'));
+    b2BaseSpec.paper.sheet = sheet.id;
+    const b2Base = evaluateTier1(b2BaseSpec, 7.0, 7.0);
+    const uncutKg = (sheet.widthMm / 1000) * (sheet.lengthMm / 1000) * (b2Base.ir.mat.gsm / 1000);
+    assert.ok(b2Base.ir.mass.massKg < 0.85 * uncutKg, `b2_spirit (${sheet.id}) mass ${(b2Base.ir.mass.massKg * 1000).toFixed(1)} g should be < 85% of uncut ${(uncutKg * 1000).toFixed(1)} g`);
+    assert.equal(b2Base.ir.tunnel.failureMode, 'intact', `b2_spirit (${sheet.id}) should be intact at (7 m/s, 7°)`);
+    assert.ok(b2Base.boundsByView.studio.rangeE <= 9, `b2_spirit (${sheet.id}) WT bounds should be <= 9%, got ${b2Base.boundsByView.studio.rangeE}%`);
+
+    // All three FBW stabilize_* fixes make the aircraft stable, foldable, and <= 9% WT bounds on Letter and A4
+    for (const [id, fixId] of [['b2_spirit', 'stabilize_b2'], ['f117_nighthawk', 'stabilize_f117'], ['x29_forward', 'stabilize_x29']]) {
+      const fSpec = specFromPreset(getPreset(id));
+      fSpec.paper.sheet = sheet.id;
+      applyCoachFix(fSpec, fixId);
+      const fixed = evaluateTier1(fSpec, 7.0, 7.0);
+      assert.equal(fixed.eigen.pitchS, true, `${id} (${sheet.id}) + ${fixId} should be pitch-stable`);
+      assert.equal(fixed.eigen.yawS, true, `${id} (${sheet.id}) + ${fixId} should be yaw-stable`);
+      assert.equal(fixed.eigen.fbwUnstable, false, `${id} (${sheet.id}) + ${fixId} should no longer be FBW unstable`);
+      assert.equal(fixed.ir.origamiReport.is_foldable, true, `${id} (${sheet.id}) + ${fixId} must remain foldable`);
+      assert.ok(fixed.boundsByView.studio.rangeE <= 9, `${id} (${sheet.id}) + ${fixId} WT bounds should be <= 9%, got ${fixed.boundsByView.studio.rangeE}%`);
+      if (id === 'b2_spirit') {
+        assert.equal(fSpec.origami.sweep_deg, 33, 'stabilize_b2 must preserve exact 33° B-2 sweep');
+      }
+    }
   }
 
   // Tier-1 deep stall (24 deg) must still widen bounds honestly relative to attached flow
@@ -530,17 +673,6 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
     `Deep stall (24 deg) must widen bounds honestly (${tier1Stall.boundsByView.studio.rangeE}% vs ${tier1Attached.boundsByView.studio.rangeE}%)`,
   );
   assert.equal(tier1Stall.boundsByView.studio.tier, 'low');
-
-  // Stabilize B-2 coach fix must preserve positive VLM yaw stability on US Letter and tighten WT bounds
-  const b2Spec = specFromPreset(getPreset('b2_spirit'));
-  applyCoachFix(b2Spec, 'stabilize_b2');
-  const b2Fixed = evaluateTier1(b2Spec, 7.0, 7.0);
-  assert.equal(b2Fixed.eigen.yawS, true, `Stabilized B-2 should be yaw-stable (CnB=${b2Fixed.ir.derivs.cnBeta.toFixed(4)})`);
-  assert.equal(b2Fixed.eigen.fbwUnstable, false, 'Stabilized B-2 should no longer be FBW unstable');
-  assert.ok(
-    b2Fixed.boundsByView.studio.rangeE <= 9,
-    `Stabilized B-2 WT bounds should be <= 9%, got ${b2Fixed.boundsByView.studio.rangeE}%`,
-  );
 
   // Flight Coach serializable fix repairs cracked balsa design cleanly
   const crackedSpec = specFromPreset(getPreset('balsa_glider'));
@@ -709,8 +841,9 @@ test('repository copy, origami instructions, defaults, and force opacity stay cl
     assert.ok(Number(m[1]) <= 0.5, `${name} alpha ${m[1]} should be <= 0.5`);
   }
 
-  // Cache-busting version must be uniform (zero stale 20261229-04)
+  // Cache-busting version must be uniform (zero stale 20261229-04 or 20261229-05)
   for (const [fp, content] of codeTexts) {
-    assert.equal(content.includes('?v=20261229-04'), false, `${fp} has stale cache-bust query`);
+    assert.equal(content.includes('?v=20261229-04'), false, `${fp} has stale cache-bust query 20261229-04`);
+    assert.equal(content.includes('?v=20261229-05'), false, `${fp} has stale cache-bust query 20261229-05`);
   }
 });

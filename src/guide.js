@@ -380,7 +380,10 @@ export function renderSimulationGuide() {
               reproducing the floor cushion flare of indoor paper planes.
             </p>
             <p>
-              <strong>Wing Stress:</strong> Root bending stress combines the 3D VLM spanwise lift arm with multi-ply section inertia (<em>I ∝ t<sub>eff</sub>³</em>, stiffened by dihedral V-folds). Red contour isolines appear on the 3D wing as bending stress approaches the sheet's yield or fracture limit.
+              <strong>Balance &amp; Lateral Stability:</strong> For origami aircraft, total mass and longitudinal CG are integrated directly across the simulated folded-paper polygons (excluding scissor-trimmed offcuts). The 3D VLM evaluates lateral-directional derivatives (<em>C<sub>lβ</sub></em>, <em>C<sub>nβ</sub></em>) at cruise angle of attack, with panel-scale wake-core regularization between separate horizontal surfaces (such as canard wakes passing over the main wing) while keeping winglet and fin corner junctions sharp.
+            </p>
+            <p>
+              <strong>Wing Stress:</strong> Root bending stress combines the 3D VLM spanwise lift arm with multi-ply section inertia (<em>I ∝ t<sub>eff</sub>³</em>), stiffened by dihedral V-folds, curved wing camber shells, and raised dorsal canopy ridges. Red contour isolines appear on the 3D wing as bending stress approaches the sheet's yield or fracture limit.
             </p>
           </div>
         </details>

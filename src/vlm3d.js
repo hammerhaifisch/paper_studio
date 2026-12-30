@@ -11,8 +11,8 @@
  * six fast back-substitutions for canonical flow states (alpha=0, alpha=5 deg, beta=5 deg, p, q, r).
  */
 
-import { add3, clamp, cross3, dot3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-05';
-import { DEG } from './config.js?v=20261229-05';
+import { add3, clamp, cross3, dot3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-06';
+import { DEG } from './config.js?v=20261229-06';
 
 const INV_4PI = 1 / (4 * Math.PI);
 const INV_2PI = 1 / (2 * Math.PI);
@@ -93,7 +93,7 @@ function solveLU({ lu, piv }, b) {
  *
  * Aircraft frame: +x nose->tail (downstream), +y starboard, +z up.
  */
-function horseshoeVelocity(P, A, B) {
+function horseshoeVelocity(P, A, B, trailCoreSq = VORTEX_CORE_SQ) {
   // 1. Bound vortex A -> B
   const r0x = B[0] - A[0], r0y = B[1] - A[1], r0z = B[2] - A[2];
   const r1x = P[0] - A[0], r1y = P[1] - A[1], r1z = P[2] - A[2];
@@ -123,7 +123,7 @@ function horseshoeVelocity(P, A, B) {
   //    xHat x r2 = (0, -r2z, r2y)
   if (r2 > 1e-7) {
     const perpB = r2y * r2y + r2z * r2z;
-    const kB = (INV_4PI * (1 + r2x / r2)) / (perpB + VORTEX_CORE_SQ);
+    const kB = (INV_4PI * (1 + r2x / r2)) / (perpB + trailCoreSq);
     vy += -r2z * kB;
     vz += r2y * kB;
   }
@@ -131,7 +131,7 @@ function horseshoeVelocity(P, A, B) {
   // 3. Trailing semi-infinite leg (+inf, A.y, A.z) -> A along -x: -(xHat x r1) * (1 + r1.x / |r1|)
   if (r1 > 1e-7) {
     const perpA = r1y * r1y + r1z * r1z;
-    const kA = (INV_4PI * (1 + r1x / r1)) / (perpA + VORTEX_CORE_SQ);
+    const kA = (INV_4PI * (1 + r1x / r1)) / (perpA + trailCoreSq);
     vy -= -r1z * kA;
     vz -= r1y * kA;
   }
@@ -150,7 +150,7 @@ function buildVlmLattice(quads) {
   const panels = [];
 
   for (const q of quads) {
-    if (q.role === 'nose_fold') continue;
+    if (q.role === 'nose_fold' || q.isBoom) continue;
 
     let effQ = q;
     if (q.role === 'keel') {
@@ -318,7 +318,7 @@ function computeTrefftzInducedDrag(panels, gamma, refArea) {
  * Aircraft body frame: +x aft, +y starboard, +z up.
  * Standard flight-dynamics moment signs:
  *   +Roll L (starboard wing down): M_roll = -M_x
- *   +Pitch M (nose up):            M_pitch = -M_y
+ *   +Pitch M (nose up):            M_pitch = +M_y
  *   +Yaw N (nose right):           M_yaw = -M_z
  */
 function integrateForcesAndMoments(panels, gamma, vFlowFn, cg, refArea, mac, wingSpan) {
@@ -380,7 +380,12 @@ export function solveVlm3D(ir) {
     const ni = panels[i].n;
     const row = A[i];
     for (let j = 0; j < n; j++) {
-      const vij = horseshoeVelocity(Pi, panels[j].A, panels[j].B);
+      let trailCoreSq = VORTEX_CORE_SQ;
+      if (panels[i].isHoriz && panels[j].isHoriz && panels[i].role !== panels[j].role) {
+        const rc = Math.max(0.002, 0.35 * Math.max(panels[i].dsPerp, panels[j].dsPerp));
+        trailCoreSq = rc * rc;
+      }
+      const vij = horseshoeVelocity(Pi, panels[j].A, panels[j].B, trailCoreSq);
       row[j] = vij[0] * ni[0] + vij[1] * ni[1] + vij[2] * ni[2];
     }
   }
@@ -430,13 +435,20 @@ export function solveVlm3D(ir) {
   const halfSpan = 0.5 * wingSpan;
   const rootArmFrac = cA.fm.rootArmM !== null ? clamp(cA.fm.rootArmM / Math.max(0.02, halfSpan), 0.25, 0.65) : 0.45;
 
+  // Cruise-AoA baseline for lateral-directional and rotary derivatives so sweep Cl_beta activates physically
+  const alphaLat = clamp(cmAlpha < -0.02 ? -cm0 / cmAlpha : 6 * DEG, 4 * DEG, 10 * DEG);
+  const cosLat = Math.cos(alphaLat);
+  const sinLat = Math.sin(alphaLat);
+  const cRef = solveCase(() => [cosLat, 0, sinLat]);
+
   // 3. Sideslip beta = +5 deg (wind from starboard -> air velocity has -y component in body frame)
   const dBeta = 5 * DEG;
-  const vBeta = [Math.cos(dBeta), -Math.sin(dBeta), 0];
+  const cosB = Math.cos(dBeta);
+  const vBeta = [cosLat * cosB, -Math.sin(dBeta), sinLat * cosB];
   const cB = solveCase(() => vBeta);
-  const cyBeta = clamp((cB.fm.cy - c0.fm.cy) / dBeta, -2.5, 0.2);
-  const clBeta = clamp((cB.fm.clRoll - c0.fm.clRoll) / dBeta, -0.45, 0.20);
-  const cnBeta = clamp((cB.fm.cnYaw - c0.fm.cnYaw) / dBeta, -0.15, 0.45);
+  const cyBeta = clamp((cB.fm.cy - cRef.fm.cy) / dBeta, -2.5, 0.2);
+  const clBeta = clamp((cB.fm.clRoll - cRef.fm.clRoll) / dBeta, -0.45, 0.20);
+  const cnBeta = clamp((cB.fm.cnYaw - cRef.fm.cnYaw) / dBeta, -0.15, 0.45);
 
   // 4. Rotary damping derivatives via small body angular rates omega = (p, q, r)
   //    Velocity of air relative to point r = P - CG on rotating body: V_rel = V_inf - omega x r
@@ -449,27 +461,27 @@ export function solveVlm3D(ir) {
   const cP = solveCase((P) => {
     const r = sub3(P, cg);
     const rot = cross3([-pRate, 0, 0], r);
-    return [1 - rot[0], -rot[1], -rot[2]];
+    return [cosLat - rot[0], -rot[1], sinLat - rot[2]];
   });
-  const clP = clamp((cP.fm.clRoll - c0.fm.clRoll) / pHat, -1.2, -0.10);
+  const clP = clamp((cP.fm.clRoll - cRef.fm.clRoll) / pHat, -1.2, -0.10);
 
   const qHat = 0.05;
   const qRate = (2 * qHat) / Math.max(0.03, mac);
   const cQ = solveCase((P) => {
     const r = sub3(P, cg);
     const rot = cross3([0, qRate, 0], r);
-    return [1 - rot[0], -rot[1], -rot[2]];
+    return [cosLat - rot[0], -rot[1], sinLat - rot[2]];
   });
-  const cmQ = clamp((cQ.fm.cmPitch - c0.fm.cmPitch) / qHat, -18, -0.4);
+  const cmQ = clamp((cQ.fm.cmPitch - cRef.fm.cmPitch) / qHat, -18, -0.4);
 
   const rHat = 0.05;
   const rRate = (2 * rHat) / Math.max(0.05, wingSpan);
   const cR = solveCase((P) => {
     const r = sub3(P, cg);
     const rot = cross3([0, 0, -rRate], r);
-    return [1 - rot[0], -rot[1], -rot[2]];
+    return [cosLat - rot[0], -rot[1], sinLat - rot[2]];
   });
-  const cnR = clamp((cR.fm.cnYaw - c0.fm.cnYaw) / rHat, -0.60, -0.004);
+  const cnR = clamp((cR.fm.cnYaw - cRef.fm.cnYaw) / rHat, -0.60, -0.004);
 
   return {
     panelCount: n,

@@ -10,8 +10,8 @@
  *   - Profile drag: Squire-Young wake closure at the trailing edge
  */
 
-import { clamp } from './math.js?v=20261229-05';
-import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-05';
+import { clamp } from './math.js?v=20261229-06';
+import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-06';
 
 /** Cebeci-Bradshaw piecewise correlation for Thwaites laminar shape factor H(lambda). */
 function thwaitesH(lam) {
@@ -71,8 +71,8 @@ function buildViscousProfile({ nHalf, camber, elevRad, isSandbox, layersAt, step
   for (let i = 0; i <= nHalf; i++) {
     const u = 0.5 * (1 - Math.cos((Math.PI * i) / nHalf));
     const baseCam = 4.0 * camber * u * (1 - u);
-    const teBlend = smoothStep01((u - 0.72) / 0.10);
-    const yc = baseCam + (u > 0.72 ? teBlend * (u - 0.75) * Math.sin(elevRad) : 0);
+    const teBlend = smoothStep01((u - 0.72) / 0.08);
+    const yc = baseCam + (u > 0.72 ? teBlend * (u - 0.72) * Math.sin(elevRad) : 0);
 
     if (i === 0 || i === nHalf) {
       upperNormY.push(yc);

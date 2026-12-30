@@ -6,8 +6,8 @@
  * edge-length isometry, area conservation, and step-to-step continuity.
  */
 
-import { clamp } from './math.js?v=20261229-05';
-import { DEG } from './config.js?v=20261229-05';
+import { clamp } from './math.js?v=20261229-06';
+import { DEG } from './config.js?v=20261229-06';
 
 const EPS = 1e-4;
 const MIN_FACE_AREA = 0.02; // mm^2; drop degenerate numerical slivers
@@ -1072,8 +1072,8 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
   const nextFaces = [];
   let arrows = null;
   if (isPleat) {
-    // Mid-wing Z-pleat or dorsal payload-bay box consumes 2 * heightMm of spanwise paper per side.
-    const pleatConsume = pleatStyle === 'payload_box' ? 2 * heightMm : clamp(heightMm * 1.9, 10, 34);
+    // Mid-wing Z-pleat or dorsal payload-bay box consumes exactly 2 * heightMm of spanwise paper per side.
+    const pleatConsume = 2 * heightMm;
     for (const f of beforeState.faces) {
       if (f.group === 'dorsal_fin' || f.group === 'keel') {
         nextFaces.push(cloneFace(f));
@@ -1455,30 +1455,74 @@ function buildB2(state, steps, p, ctx) {
     arrows: [{ kind: 'fold_unfold', from: [hw * 0.72, H * 0.44], ctrl: [0, H * 0.28], to: [-hw * 0.72, H * 0.44] }],
   });
 
-  // Step 2: Fold top edge down to y = 2 * yNose -> closed folded NOSE sits at y = yNose!
+  // Step 2+: Physically flat-foldable alternating nose-tuck + sweepDeg roll sequence so
+  // real folded paper mass concentrates along the swept leading edge and CG moves forward.
   const yCrease = clamp(H - lengthMm, 45, H - 65);
-  opSingleFold(state, steps, [-hw, yCrease], [hw, yCrease], -1, {
-    kind: 'nose_blank',
-    fold: 'valley',
-    title: 'Fold Front Edge Down',
-    instruction: `Fold the top edge down along the blue dashed line so the folded edge sits ${Math.round(lengthMm)} mm above the bottom edge. Keep it folded.`,
-    landmark: `${Math.round(yCrease)} mm from top`,
-    arrows: [{ kind: 'valley', from: [0, 12], ctrl: [24, yCrease * 0.65], to: [0, Math.min(H - 8, 2 * yCrease - 8)] }],
-  });
-
-  // Step 3: Sweep both upper corners back at exact sweep_deg along leading edge
-  const yTipLE = yCrease + hw * tanS;
-  opSymmetricFold(state, steps, [0, yCrease], [hw, yTipLE], -1, {
-    kind: 'nose',
-    fold: 'valley',
-    title: `${Math.round(ctx.sweepDeg)}° Swept Front Edges`,
-    instruction: `Fold both top corners down along the blue dashed lines at ${Math.round(ctx.sweepDeg)}° (meeting each side edge ${Math.round(hw * tanS)} mm behind the nose).`,
-    landmark: `${Math.round(ctx.sweepDeg)}° sweep`,
-    arrows: [
-      { kind: 'valley', from: [-hw + 12, yCrease + 8], ctrl: [-hw * 0.45, yCrease + 24], to: [-hw * 0.4, Math.min(H - 4, yTipLE)] },
-      { kind: 'valley', from: [hw - 12, yCrease + 8], ctrl: [hw * 0.45, yCrease + 24], to: [hw * 0.4, Math.min(H - 4, yTipLE)] },
-    ],
-  });
+  const nLocks = clamp(Math.round(p.nose_lock_layers), 0, 4);
+  if (nLocks === 0) {
+    opSingleFold(state, steps, [-hw, yCrease], [hw, yCrease], -1, {
+      kind: 'nose_blank',
+      fold: 'valley',
+      title: 'Fold Front Edge Down',
+      instruction: `Fold the top edge down along the blue dashed line so the folded edge sits ${Math.round(lengthMm)} mm above the bottom edge. Keep it folded.`,
+      landmark: `${Math.round(yCrease)} mm from top`,
+      arrows: [{ kind: 'valley', from: [0, 10], ctrl: [24, yCrease], to: [0, Math.min(H - 10, Math.max(yCrease + 42, 2 * yCrease - 10))] }],
+    });
+    const yTipLE = yCrease + hw * tanS;
+    opSymmetricFold(state, steps, [0, yCrease], [hw, yTipLE], -1, {
+      kind: 'nose',
+      fold: 'valley',
+      title: `${Math.round(ctx.sweepDeg)}° Swept Front Edges`,
+      instruction: `Fold both top corners down along the blue dashed lines at ${Math.round(ctx.sweepDeg)}° (meeting each side edge ${Math.round(hw * tanS)} mm behind the nose).`,
+      landmark: `${Math.round(ctx.sweepDeg)}° sweep`,
+      arrows: [
+        { kind: 'valley', from: [-hw + 12, yCrease + 8], ctrl: [-hw * 0.45, yCrease + 24], to: [-hw * 0.4, Math.min(H - 4, yTipLE)] },
+        { kind: 'valley', from: [hw - 12, yCrease + 8], ctrl: [hw * 0.45, yCrease + 24], to: [hw * 0.4, Math.min(H - 4, yTipLE)] },
+      ],
+    });
+  } else {
+    opSymmetricFold(state, steps, [0, 0], [hw, hw * tanS], -1, {
+      kind: 'nose',
+      fold: 'valley',
+      title: `${Math.round(ctx.sweepDeg)}° Swept Front Edges`,
+      instruction: `Fold both top corners down from the center peak at ${Math.round(ctx.sweepDeg)}° (meeting each side edge ${Math.round(hw * tanS)} mm down).`,
+      landmark: `${Math.round(ctx.sweepDeg)}° sweep`,
+      arrows: [
+        { kind: 'valley', from: [-hw + 12, 8], ctrl: [-hw * 0.45, 24], to: [-hw * 0.4, Math.min(H - 4, hw * tanS)] },
+        { kind: 'valley', from: [hw - 12, 8], ctrl: [hw * 0.45, 24], to: [hw * 0.4, Math.min(H - 4, hw * tanS)] },
+      ],
+    });
+    const stepY = yCrease / nLocks;
+    for (let k = 1; k <= nLocks; k++) {
+      const yPrev = stepY * (k - 1);
+      const yk = stepY * k;
+      const isLast = k === nLocks;
+      const yFrom = Math.max(4, yPrev + 4);
+      const yTo = Math.min(H - 10, Math.max(yk + 42, 2 * yk - yPrev));
+      opSingleFold(state, steps, [-hw, yk], [hw, yk], -1, {
+        kind: isLast ? 'nose_blank' : 'nose_cuff',
+        fold: 'valley',
+        title: isLast ? 'Final Nose Tuck Down' : `Tuck Nose Peak Down (${k}/${nLocks})`,
+        instruction: `Fold the pointed top nose straight down ${Math.round(stepY)} mm along the blue dashed line to layer paper mass forward along the nose.`,
+        landmark: `${Math.round(yk)} mm from top`,
+        arrows: [{ kind: 'valley', from: [0, yFrom], ctrl: [24, 0.5 * (yFrom + yTo)], to: [0, yTo] }],
+      });
+      const yTipLE = yk + hw * tanS;
+      opSymmetricFold(state, steps, [0, yk], [hw, yTipLE], -1, {
+        kind: 'nose',
+        fold: 'valley',
+        title: isLast ? `Final ${Math.round(ctx.sweepDeg)}° Leading Edges` : `Re-Sweep ${Math.round(ctx.sweepDeg)}° Leading Edges`,
+        instruction: isLast
+          ? `Fold both slanted front edges down at ${Math.round(ctx.sweepDeg)}° so the nose sits ${Math.round(lengthMm)} mm above the bottom edge.`
+          : `Fold both outer front corners down again at ${Math.round(ctx.sweepDeg)}° along the blue dashed lines to stack paper along the leading edge.`,
+        landmark: `${Math.round(ctx.sweepDeg)}° sweep`,
+        arrows: [
+          { kind: 'valley', from: [-hw + 12, yk + 8], ctrl: [-hw * 0.45, yk + 24], to: [-hw * 0.4, Math.min(H - 4, yTipLE)] },
+          { kind: 'valley', from: [hw - 12, yk + 8], ctrl: [hw * 0.45, yk + 24], to: [hw * 0.4, Math.min(H - 4, yTipLE)] },
+        ],
+      });
+    }
+  }
 
   // Step 4: Flip over so the smooth uninterrupted stealth upper skin faces up
   opFlipOver(state, steps, {
@@ -1496,11 +1540,13 @@ function buildB2(state, steps, p, ctx) {
   });
 
   const sawVal = p.trailing_sawtooth;
+  const hasTipFin = p.winglet_height_mm > 2;
+  const keelMm = p.keel_depth_mm > 1 ? p.keel_depth_mm : 0;
   let canopyRootY = H;
   let canopyShoulderY = Math.max(yCrease + 40, H - 12);
   if (sawVal > 0.20) {
     // Exact B-2A double-W sawtooth trailing edge matching src/physics.js lines 115-133
-    const y0 = 2.2;
+    const y0 = keelMm > 0.5 ? 2.2 : 0;
     const yA = halfSpanMm * 0.18;
     const yB = halfSpanMm * 0.36;
     const yC = halfSpanMm * 0.54;
@@ -1529,11 +1575,23 @@ function buildB2(state, steps, p, ctx) {
       { group: 'wing', poly: [[yB, yCrease + xLeB], [yC, yCrease + xLeC], [yC, rC], [yB, rB]] },
       { group: 'wing', poly: [[yC, yCrease + xLeC], [yD, yCrease + xLeD], [yD, rD], [yC, rC]] },
     ];
-    const cutPolyline = [[0, rRoot], [yA, rA], [yB, rB], [yC, rC], [yD, rD], [yD, yCrease + xLeD]];
+    let cutPolyline = [[0, rRoot], [yA, rA], [yB, rB], [yC, rC], [yD, rD], [yD, yCrease + xLeD]];
+    if (hasTipFin) {
+      const yFinOut = Math.min(hw, halfSpanMm + p.winglet_height_mm);
+      const xLeFin = yFinOut * tanS;
+      const rFinOut = Math.min(H, Math.max(yCrease + xLeFin + 18, rD + (yFinOut - yD) * tanS * 0.35));
+      keptRegions.push({
+        group: 'wing',
+        poly: [[yD, yCrease + xLeD], [yFinOut, yCrease + xLeFin], [yFinOut, rFinOut], [yD, rD]],
+      });
+      cutPolyline = [[0, rRoot], [yA, rA], [yB, rB], [yC, rC], [yD, rD], [yFinOut, rFinOut], [yFinOut, yCrease + xLeFin]];
+    }
     opCutHalfRegions(state, steps, keptRegions, [cutPolyline], {
       kind: 'sawtooth',
       title: 'Cut Sawtooth Back Edge',
-      instruction: `With both layers stacked, cut along the red dashed line (4 zig-zag cuts plus wingtip trim at ${Math.round(halfSpanMm)} mm). Leave the folded nose uncut.`,
+      instruction: hasTipFin
+        ? `With both layers stacked, cut along the red dashed line (4 zig-zag cuts plus ${Math.round(p.winglet_height_mm)} mm tip fin tabs outside ${Math.round(halfSpanMm)} mm). Leave the folded nose uncut.`
+        : `With both layers stacked, cut along the red dashed line (4 zig-zag cuts plus wingtip trim at ${Math.round(halfSpanMm)} mm). Leave the folded nose uncut.`,
       landmark: `${Math.round(sawVal * 100)}% W-notch`,
     });
   } else {
@@ -1548,17 +1606,17 @@ function buildB2(state, steps, p, ctx) {
     });
   }
 
-  if (p.keel_depth_mm > 1) {
-    opFoldWingsDown(state, steps, p.keel_depth_mm, {
+  if (keelMm > 1) {
+    opFoldWingsDown(state, steps, keelMm, {
       title: 'Fold Grip Keel',
-      instruction: `Fold both wings down along the blue dashed line, leaving ${aOrAnMm(p.keel_depth_mm)} bottom grip ridge (keel).`,
-      landmark: `${Math.round(p.keel_depth_mm)} mm keel`,
+      instruction: `Fold both wings down along the blue dashed line, leaving ${aOrAnMm(keelMm)} bottom grip ridge (keel).`,
+      landmark: `${Math.round(keelMm)} mm keel`,
     });
   }
 
-  opOpenWings(state, steps, p.keel_depth_mm, {
+  opOpenWings(state, steps, keelMm, {
     dihedDeg: p.dihedral_deg,
-    wingsAlreadyFoldedDown: p.keel_depth_mm > 1,
+    wingsAlreadyFoldedDown: keelMm > 1,
   }, {
     title: 'Open Flying Wing',
     instruction: `Open both wings out to match the Front Profile below (${Math.round(halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
@@ -1571,18 +1629,18 @@ function buildB2(state, steps, p, ctx) {
     xShoulderR: halfSpanMm * 0.18 * cosD,
     yShoulder: canopyShoulderY,
     ySpineEnd: canopyRootY,
-    heightMm: 6,
+    heightMm: 6.5,
     style: 'tent',
     title: 'Raise 3D Cockpit Bump',
-    instruction: 'Lift the red centerline up and press the two blue dashed lines down to form a ~6 mm cockpit bump (check Front Profile below).',
-    landmark: '~6 mm canopy ridge',
+    instruction: 'Lift the red centerline up and press the two blue dashed lines down to form a ~6.5 mm cockpit bump (check Front Profile below).',
+    landmark: '~6.5 mm canopy ridge',
   });
 
-  if (p.winglet_height_mm > 2) {
-    const xTip = Math.max(20, halfSpanMm - p.winglet_height_mm);
+  if (hasTipFin) {
+    const xTipFold = sawVal > 0.20 ? halfSpanMm * cosD : Math.max(20, (halfSpanMm - p.winglet_height_mm) * cosD);
     opWingletOrPleatStep(state, steps, {
-      xFoldR: xTip,
-      yTop: yCrease + xTip * tanS,
+      xFoldR: xTipFold,
+      yTop: yCrease + halfSpanMm * tanS,
       yBot: H,
       heightMm: p.winglet_height_mm,
       cantDeg: p.winglet_cant_deg,
@@ -1625,11 +1683,12 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
     ],
   });
 
-  // Nose peak straight down
+  // Nose peak straight down (deeper lock shifts mass forward cleanly)
   const yNoseDown = clamp(isFloater ? yFold : Math.max(hw + 14, yFold + 20), hw * 0.72, H * 0.60);
+  const lockShift = (Math.round(p.nose_lock_layers) - 3) * 5.0;
   const yHoriz = isFloater
-    ? Math.max(hw * 0.52, Math.min(hw, yNoseDown))
-    : clamp(ctx.effNoseRatio * H * 0.78, hw * 0.56, hw * 0.88);
+    ? clamp(Math.max(hw * 0.80, Math.min(hw * 0.96, yNoseDown + 12)) + lockShift, hw * 0.62, hw * 0.98)
+    : clamp(ctx.effNoseRatio * H * 0.78 + lockShift, hw * 0.48, hw * 0.96);
   opSingleFold(state, steps, [-hw, yHoriz], [hw, yHoriz], -1, {
     kind: 'nose_down',
     fold: 'valley',
@@ -1645,7 +1704,9 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
   const shoulderEndX = hw;
   const dy = Math.max(24, yMeet - yHoriz);
   const slopeStart = yHoriz;
-  opSymmetricFold(state, steps, [0, slopeStart], [shoulderEndX, slopeStart + dy * 0.85], -1, {
+  const sweepAdj = clamp((ctx.sweepDeg - (isFloater ? 38 : 54)) * 0.9, -16, 18);
+  const yShoulderOut = clamp(slopeStart + dy * 0.85 + sweepAdj, yHoriz + 16, Math.min(H - 42, yMeet + 22));
+  opSymmetricFold(state, steps, [0, slopeStart], [shoulderEndX, yShoulderOut], -1, {
     kind: 'lock_flaps',
     fold: 'valley',
     title: 'Fold Shoulders Inward',
@@ -1658,7 +1719,7 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
   });
 
   // Exposed lock tip folded straight UP over the two flaps (valley)
-  const yLockLine = Math.min(2 * yHoriz - 6, slopeStart + dy * 0.85 - 2);
+  const yLockLine = Math.min(2 * yHoriz - 6, yShoulderOut - 2);
   const lockFilter = (f) => {
     const maxY = Math.max(...f.pts.map((pt) => pt[1]));
     return maxY < 2 * yHoriz + 2 && f.pts.some((pt) => pt[1] > yLockLine + 2);
@@ -1698,7 +1759,8 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(ctx.halfSpanMm, 24, hw - Math.max(2, p.keel_depth_mm) - 6);
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTip = clamp(ctx.halfSpanMm * cosD, 24, (hw - Math.max(2, p.keel_depth_mm) - 6) * cosD);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip,
       yTop: yHoriz,
@@ -1744,7 +1806,8 @@ function buildDart(state, steps, p, ctx) {
 
   // Slanted leading edges to centerline (spear sweep) ending at exact target wingspan edge
   const keelMm = Math.max(2, p.keel_depth_mm);
-  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + p.winglet_height_mm, hw * 0.62, hw);
+  const dartSweepAdj = clamp((ctx.sweepDeg - 68) * 1.1, -18, 12);
+  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + p.winglet_height_mm - dartSweepAdj, hw * 0.56, hw);
   opSymmetricFold(state, steps, [0, 0], [xTailEdge, H], -1, {
     kind: 'taper',
     fold: 'valley',
@@ -1758,12 +1821,12 @@ function buildDart(state, steps, p, ctx) {
   });
 
   if (p.nose_lock_layers >= 1) {
-    const yLock = clamp(H - ctx.lengthMm, 22, 54);
+    const yLock = clamp(H * (0.10 + 0.038 * Math.round(p.nose_lock_layers)), 26, 74);
     opSingleFold(state, steps, [-48, yLock], [48, yLock], -1, {
       kind: 'lock',
       fold: 'valley',
       title: 'Tuck Nose Tip Back',
-      instruction: `Fold the sharp nose tip back along the blue dashed line (${Math.round(yLock)} mm) to add front weight and set length to ${Math.round(ctx.lengthMm)} mm.`,
+      instruction: `Fold the sharp nose tip back along the blue dashed line (${Math.round(yLock)} mm) to add front weight and set length to ${Math.round(H - yLock)} mm.`,
       landmark: `${Math.round(yLock)} mm tip fold`,
       arrows: [{ kind: 'valley', from: [0, 4], ctrl: [18, yLock * 0.7], to: [0, yLock + 20] }],
     });
@@ -1792,7 +1855,8 @@ function buildDart(state, steps, p, ctx) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(ctx.halfSpanMm, 24, hw - keelMm - 6);
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTip = clamp(ctx.halfSpanMm * cosD, 24, (hw - keelMm - 6) * cosD);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip, yTop: 60, yBot: H,
       heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
@@ -1836,8 +1900,9 @@ function buildSuzanneGlider(state, steps, p, ctx) {
     arrows: [{ kind: 'fold_unfold', from: [hw * 0.72, H * 0.5], ctrl: [0, H * 0.38], to: [-hw * 0.72, H * 0.5] }],
   });
 
-  // Step 3: Top edge down to X-center horizontal crease (Suzanne signature!)
-  const yDrop = clamp(H * 0.14, 34, 44);
+  // Step 3: Top edge down to X-center horizontal crease (deeper cuff for more nose lock layers)
+  const lockDropShift = (Math.round(p.nose_lock_layers) - 4) * 5.0;
+  const yDrop = clamp(H * 0.14 + lockDropShift, 20, 48);
   opSingleFold(state, steps, [-hw, yDrop], [hw, yDrop], -1, {
     kind: 'nose_blank',
     fold: 'valley',
@@ -1847,14 +1912,15 @@ function buildSuzanneGlider(state, steps, p, ctx) {
     arrows: [{ kind: 'valley', from: [0, 8], ctrl: [24, yDrop * 0.6], to: [0, yDrop * 1.85] }],
   });
 
-  // Step 4: Upper corners to centerline
+  // Step 4: Upper corners to centerline (adjusted slightly by sweepDeg)
   const yNewTop = yDrop;
-  opSymmetricFold(state, steps, [0, yNewTop], [hw, yNewTop + hw], -1, {
+  const glSweepAdj = clamp((ctx.sweepDeg - 52) * 0.9, -18, 22);
+  opSymmetricFold(state, steps, [0, yNewTop], [hw, clamp(yNewTop + hw + glSweepAdj, yNewTop + 60, H - 50)], -1, {
     kind: 'nose',
     fold: 'valley',
     title: 'Fold Corners to Center',
     instruction: 'Fold both upper corners inward along the blue dashed lines to meet at the center crease.',
-    landmark: '45° glider nose',
+    landmark: `${Math.round(ctx.sweepDeg)}° glider nose`,
     arrows: [
       { kind: 'valley', from: [-hw + 8, yNewTop + 10], ctrl: [-hw * 0.45, yNewTop + 28], to: [-8, yNewTop + hw - 16] },
       { kind: 'valley', from: [hw - 8, yNewTop + 10], ctrl: [hw * 0.45, yNewTop + 28], to: [8, yNewTop + hw - 16] },
@@ -1862,7 +1928,7 @@ function buildSuzanneGlider(state, steps, p, ctx) {
   });
 
   // Step 5: Fold nose peak down over the folded flaps
-  const yPeakDown = clamp(yDrop + hw * 0.34, yDrop + 28, H * 0.36);
+  const yPeakDown = clamp(yDrop + hw * 0.34 + lockDropShift * 0.6, yDrop + 24, H * 0.38);
   opSingleFold(state, steps, [-hw, yPeakDown], [hw, yPeakDown], -1, {
     kind: 'lock',
     fold: 'valley',
@@ -1896,7 +1962,8 @@ function buildSuzanneGlider(state, steps, p, ctx) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(ctx.halfSpanMm, 24, hw - Math.max(2, p.keel_depth_mm) - 6);
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTip = clamp(ctx.halfSpanMm * cosD, 24, (hw - Math.max(2, p.keel_depth_mm) - 6) * cosD);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip, yTop: yPeakDown, yBot: H,
       heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
@@ -1937,7 +2004,9 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
   });
 
   // Fold nose down then accordion-pleat tip UP so symmetric triangular canard ears project out!
-  const yFoldDown = clamp(hw * 0.84, 82, 94);
+  const cnLock = Math.round(p.nose_lock_layers);
+  const cnLockShift = (3 - cnLock) * 6.0;
+  const yFoldDown = clamp(hw * 0.72 + cnLockShift, 64, 96);
   opSingleFold(state, steps, [-hw, yFoldDown], [hw, yFoldDown], -1, {
     kind: 'nose_down',
     fold: 'valley',
@@ -1963,15 +2032,16 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
     arrows: [{ kind: 'valley', from: [0, 2 * yFoldDown - 6], ctrl: [22, yPleatUp], to: [0, 2 * yPleatUp - 2 * yFoldDown + 6] }],
   });
 
-  // Main wing sweep taper leaving canard ears sticking out cleanly ahead; tucks outer edge to exact target span
+  // Main wing sweep taper leaving canard ears sticking out cleanly ahead; responds to sweepDeg
   const keelMm = Math.max(2, p.keel_depth_mm);
-  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + p.winglet_height_mm, hw * 0.62, hw);
+  const cnSweepAdj = clamp((ctx.sweepDeg - (isTyphoon ? 53 : 58)) * 0.9, -14, 16);
+  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + p.winglet_height_mm - cnSweepAdj, hw * 0.56, hw);
   const wingTaperFilter = (f) => f.group !== 'canard_ear';
   opSymmetricFold(state, steps, [0, yFoldDown], [xTailEdge, H], -1, {
     kind: 'taper',
     fold: 'valley',
     filterFn: wingTaperFilter,
-    title: isTyphoon ? '53° Delta Wing Taper' : 'Sweep Wings Behind Canards',
+    title: isTyphoon ? `${Math.round(ctx.sweepDeg)}° Delta Wing Taper` : 'Sweep Wings Behind Canards',
     instruction: `Leave the front small wings sticking out, and fold both body edges inward along the blue dashed lines (${Math.round(xTailEdge)} mm from center at the tail).`,
     landmark: `${Math.round(ctx.sweepDeg)}° delta`,
     arrows: [
@@ -2033,7 +2103,8 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
   });
 
   if (p.winglet_height_mm > 2) {
-    const xTip = clamp(ctx.halfSpanMm, 24, hw - keelMm - 6);
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTip = clamp(ctx.halfSpanMm * cosD, 24, (hw - keelMm - 6) * cosD);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xTip, yTop: yPleatUp + 10, yBot: H,
       heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
@@ -2052,7 +2123,8 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
 function buildShuttle(state, steps, p, ctx) {
   const { W, H } = state;
   const hw = W * 0.5;
-  const yFold = clamp(H - ctx.lengthMm, 62, Math.min(hw * 0.92, H * 0.42));
+  const shLockShift = (Math.round(p.nose_lock_layers) - 3) * 6.0;
+  const yFold = clamp(H - ctx.lengthMm + shLockShift, 56, Math.min(hw * 0.94, H * 0.44));
 
   opFoldUnfold(state, steps, [{ p0: [0, 0], p1: [0, H], fold: 'valley' }], {
     kind: 'center',
@@ -2083,13 +2155,14 @@ function buildShuttle(state, steps, p, ctx) {
     arrows: [{ kind: 'valley', from: [0, 12], ctrl: [24, yFold * 0.7], to: [0, Math.min(H - 12, 2 * yFold - 8)] }],
   });
 
-  const yMeet = Math.min(H - 36, 2 * yFold - 20);
+  const shSweepAdj = clamp((ctx.sweepDeg - 45) * 0.9, -14, 18);
+  const yMeet = clamp(2 * yFold - 20 + shSweepAdj, yFold + 34, H - 34);
   opSymmetricFold(state, steps, [0, yFold], [hw, yMeet - 14], -1, {
     kind: 'taper',
     fold: 'valley',
     title: 'Fold Shoulders Inward',
     instruction: 'Fold both upper corners inward along the blue dashed lines to shape the narrow front body and swept wings.',
-    landmark: '81°/45° strake',
+    landmark: `81°/${Math.round(ctx.sweepDeg)}° strake`,
     arrows: [
       { kind: 'valley', from: [-hw + 8, yFold + 12], ctrl: [-hw * 0.48, yFold + 30], to: [-8, yMeet - 18] },
       { kind: 'valley', from: [hw - 8, yFold + 12], ctrl: [hw * 0.48, yFold + 30], to: [8, yMeet - 18] },
@@ -2152,7 +2225,7 @@ function buildShuttle(state, steps, p, ctx) {
     landmark: `${Math.round(ctx.halfSpanMm * 2)} mm span`,
   });
 
-  const spareHalfW = hw - Math.max(2, p.keel_depth_mm) - ctx.halfSpanMm;
+  const spareHalfW = hw - Math.max(2, p.keel_depth_mm) - ctx.halfSpanMm - (p.winglet_height_mm > 2 ? p.winglet_height_mm : 0);
   const boxH = clamp(spareHalfW * 0.5, 0, 12);
   if (boxH >= 4) {
     opWingletOrPleatStep(state, steps, {
@@ -2167,6 +2240,19 @@ function buildShuttle(state, steps, p, ctx) {
       title: 'Raise Top Payload Box',
       instruction: `Along each cyan line, Z-fold up and back flat to lift ${aOrAnMm(boxH)} boxy spine down the center (check Front Profile below).`,
       landmark: `${Math.round(boxH)} mm payload bay`,
+    });
+  }
+
+  if (p.winglet_height_mm > 2) {
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTip = clamp(ctx.halfSpanMm * cosD, 24, (hw - Math.max(2, p.keel_depth_mm) - 6) * cosD);
+    opWingletOrPleatStep(state, steps, {
+      xFoldR: xTip, yTop: Math.max(yFold + 20, yMeet), yBot: H,
+      heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
+      isPleat: false, isInboard: false,
+      title: 'Wingtip Stabilizers',
+      instruction: `Fold both outer wingtips up along the blue dashed lines (${Math.round(p.winglet_height_mm)} mm tall; check Front Profile below).`,
+      landmark: `${Math.round(p.winglet_height_mm)} mm fin`,
     });
   }
 
@@ -2199,20 +2285,21 @@ function buildConcorde(state, steps, p, ctx) {
     ],
   });
 
-  const yEdge1 = clamp(hw / Math.tan(22.5 * DEG), hw * 1.4, H - 10);
+  const coSweepAdj = clamp((ctx.sweepDeg - 70) * 1.4, -22, 16);
+  const yEdge1 = clamp(hw / Math.tan(22.5 * DEG) + coSweepAdj, hw * 1.35, H - 10);
   opSymmetricFold(state, steps, [0, 0], [hw, yEdge1], -1, {
     kind: 'taper',
     fold: 'valley',
-    title: '67.5° Spear Delta Fold',
+    title: `${Math.round(ctx.sweepDeg)}° Spear Delta Fold`,
     instruction: 'Fold both slanted outer edges inward along the blue dashed lines to meet the center crease.',
-    landmark: '67.5° delta',
+    landmark: `${Math.round(ctx.sweepDeg)}° delta`,
     arrows: [
       { kind: 'valley', from: [-hw * 0.75, hw * 0.75], ctrl: [-hw * 0.38, hw * 0.90], to: [-8, hw * 1.08] },
       { kind: 'valley', from: [hw * 0.75, hw * 0.75], ctrl: [hw * 0.38, hw * 0.90], to: [8, hw * 1.08] },
     ],
   });
 
-  const yOgive = clamp(H * 0.78, yEdge1 - 50, H - 16);
+  const yOgive = clamp(H * 0.78 + coSweepAdj * 0.6, yEdge1 - 54, H - 14);
   opSymmetricFold(state, steps, [0, 12], [hw * 0.56, yOgive], -1, {
     kind: 'ogive',
     fold: 'valley',
@@ -2234,6 +2321,18 @@ function buildConcorde(state, steps, p, ctx) {
       instruction: 'Fold the small tips sticking past the bottom edge straight up along the blue dashed line so the tail sits flush.',
       landmark: 'flush TE',
       arrows: [{ kind: 'valley', from: [0, Math.max(maxYAft, H + 6)], ctrl: [20, H - 14], to: [0, Math.min(H - 46, 2 * H - maxYAft)] }],
+    });
+  }
+
+  if (p.nose_lock_layers >= 1) {
+    const yNoseCuff = clamp(22 + Math.round(p.nose_lock_layers) * 9, 26, 58);
+    opSingleFold(state, steps, [-40, yNoseCuff], [40, yNoseCuff], -1, {
+      kind: 'lock',
+      fold: 'valley',
+      title: 'Tuck Nose Tip Back',
+      instruction: `Fold the slender nose tip back along the blue dashed line (${Math.round(yNoseCuff)} mm) to shift balance forward.`,
+      landmark: `${Math.round(yNoseCuff)} mm tip tuck`,
+      arrows: [{ kind: 'valley', from: [0, 4], ctrl: [18, yNoseCuff * 0.7], to: [0, yNoseCuff + 22] }],
     });
   }
 
@@ -2276,6 +2375,19 @@ function buildConcorde(state, steps, p, ctx) {
     landmark: `${Math.round(ctx.halfSpanMm * 2)} mm span`,
   });
 
+  if (p.winglet_height_mm > 2) {
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTip = clamp(ctx.halfSpanMm * cosD, 24, (hw - Math.max(2, p.keel_depth_mm) - 6) * cosD);
+    opWingletOrPleatStep(state, steps, {
+      xFoldR: xTip, yTop: Math.max(120, yOgive * 0.72), yBot: H,
+      heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
+      isPleat: false, isInboard: false,
+      title: 'Wingtip Stabilizers',
+      instruction: `Fold both outer wingtips up along the blue dashed lines (${Math.round(p.winglet_height_mm)} mm tall; check Front Profile below).`,
+      landmark: `${Math.round(p.winglet_height_mm)} mm fin`,
+    });
+  }
+
   if (Math.abs(p.elevator_deg) > 0.3 || Math.abs(p.camber_pct) > 0.3) {
     opTrimReflex(state, steps, { elevDeg: p.elevator_deg, camberPct: p.camber_pct, noseTipDroop: true });
   }
@@ -2305,13 +2417,15 @@ function buildSR71(state, steps, p, ctx) {
     ],
   });
 
-  const yEdge1 = clamp(hw / Math.tan(26 * DEG), hw * 1.4, H - 12);
-  opSymmetricFold(state, steps, [0, 0], [hw, yEdge1], -1, {
+  const srSweepAdj = clamp((ctx.sweepDeg - 60) * 1.4, -20, 22);
+  const keelMm = Math.max(2, p.keel_depth_mm);
+  const xTailEdge = clamp(keelMm + ctx.halfSpanMm + 2 * p.winglet_height_mm - srSweepAdj * 0.35, hw * 0.62, hw);
+  opSymmetricFold(state, steps, [0, 0], [xTailEdge, H], -1, {
     kind: 'taper',
     fold: 'valley',
-    title: '60° Narrow Delta Body',
-    instruction: 'Fold both slanted outer edges inward along the blue dashed lines to shape the long narrow front body and 60° delta wings.',
-    landmark: '60° delta',
+    title: `${Math.round(ctx.sweepDeg)}° Narrow Delta Body`,
+    instruction: `Fold both slanted outer edges inward along the blue dashed lines (${Math.round(xTailEdge)} mm from center at the tail) to shape the long narrow front body and ${Math.round(ctx.sweepDeg)}° delta wings.`,
+    landmark: `${Math.round(ctx.sweepDeg)}° delta`,
     arrows: [
       { kind: 'valley', from: [-hw * 0.72, hw * 0.75], ctrl: [-hw * 0.36, hw * 0.90], to: [-8, hw * 1.08] },
       { kind: 'valley', from: [hw * 0.72, hw * 0.75], ctrl: [hw * 0.36, hw * 0.90], to: [8, hw * 1.08] },
@@ -2319,13 +2433,13 @@ function buildSR71(state, steps, p, ctx) {
   });
 
   if (p.nose_lock_layers >= 1) {
-    const yTip = 36;
+    const yTip = clamp(22 + Math.round(p.nose_lock_layers) * 8, 26, 56);
     opSingleFold(state, steps, [-36, yTip], [36, yTip], -1, {
       kind: 'lock',
       fold: 'valley',
       title: 'Tuck Nose Tip Down',
-      instruction: `Fold the thin nose tip down along the blue dashed line (${yTip} mm) to add front weight.`,
-      landmark: `${yTip} mm tip tuck`,
+      instruction: `Fold the thin nose tip down along the blue dashed line (${Math.round(yTip)} mm) to add front weight.`,
+      landmark: `${Math.round(yTip)} mm tip tuck`,
       arrows: [{ kind: 'valley', from: [0, 4], ctrl: [18, yTip * 0.7], to: [0, yTip + 20] }],
     });
   }
@@ -2353,8 +2467,8 @@ function buildSR71(state, steps, p, ctx) {
   });
 
   if (p.winglet_height_mm > 2) {
-    // Mid-wing Z-pleat consumes 2 * winglet_height_mm per side
-    const xPleat = clamp(ctx.halfSpanMm * 0.48, 22, hw - p.keel_depth_mm - 20);
+    // Mid-wing Z-pleat consumes exactly 2 * winglet_height_mm per side
+    const xPleat = clamp(ctx.halfSpanMm * 0.47, 22, hw - p.keel_depth_mm - 2 * p.winglet_height_mm - 4);
     opWingletOrPleatStep(state, steps, {
       xFoldR: xPleat,
       yTop: Math.max(100, H * 0.56),
@@ -2411,6 +2525,30 @@ function buildF117(state, steps, p, ctx) {
       { kind: 'valley', from: [hw * 0.75, hw * 0.75], ctrl: [hw * 0.38, hw * 0.90], to: [8, hw * 1.08] },
     ],
   });
+
+  const f117Lock = Math.round(p.nose_lock_layers);
+  if (f117Lock >= 1) {
+    const yTuck = clamp(18 + f117Lock * 14, 24, 58);
+    if (f117Lock >= 2) {
+      const yPre = yTuck * 0.52;
+      opSingleFold(state, steps, [-36, yPre], [36, yPre], -1, {
+        kind: 'nose_cuff',
+        fold: 'valley',
+        title: 'Pre-Fold Nose Tip',
+        instruction: `Fold the sharp nose tip down ${Math.round(yPre)} mm along the blue dashed line to start concentrating weight forward.`,
+        landmark: `${Math.round(yPre)} mm tip fold`,
+        arrows: [{ kind: 'valley', from: [0, 3], ctrl: [16, yPre * 0.7], to: [0, yPre + 20] }],
+      });
+    }
+    opSingleFold(state, steps, [-42, yTuck], [42, yTuck], -1, {
+      kind: 'lock',
+      fold: 'valley',
+      title: 'Lock Nose Weight Down',
+      instruction: `Fold the nose stack down along the blue dashed line (${Math.round(yTuck)} mm from top) to move balance ahead of the wings.`,
+      landmark: `${Math.round(yTuck)} mm nose lock`,
+      arrows: [{ kind: 'valley', from: [0, f117Lock >= 2 ? yTuck * 0.55 : 4], ctrl: [18, yTuck * 0.9], to: [0, yTuck + 24] }],
+    });
+  }
 
   opFoldInHalf(state, steps, {
     fold: 'mountain',
@@ -2482,11 +2620,11 @@ function buildF117(state, steps, p, ctx) {
     xShoulderR: (xA - keelMm) * cosD,
     yShoulder: yTeA,
     ySpineEnd: yTe0,
-    heightMm: 14,
+    heightMm: 16,
     style: 'pyramid',
     title: 'Raise 3D Pyramid Body',
-    instruction: 'Lift the red centerline up and press the two blue dashed lines down to raise a ~14 mm pointed top ridge (check Front Profile below).',
-    landmark: '~14 mm pyramid ridge',
+    instruction: 'Lift the red centerline up and press the two blue dashed lines down to raise a ~16 mm pointed top ridge (check Front Profile below).',
+    landmark: '~16 mm pyramid ridge',
   });
 
   if (keepVTailTab) {
@@ -2536,7 +2674,8 @@ function buildF22(state, steps, p, ctx) {
     ],
   });
 
-  const yFold = clamp(H - ctx.lengthMm - 20, 32, hw * 0.82);
+  const f22LockShift = (Math.round(p.nose_lock_layers) - 2) * 7.0;
+  const yFold = clamp(H - ctx.lengthMm - 20 + f22LockShift, 28, hw * 0.92);
   opSingleFold(state, steps, [-hw, yFold], [hw, yFold], -1, {
     kind: 'nose_down',
     fold: 'valley',
@@ -2546,12 +2685,13 @@ function buildF22(state, steps, p, ctx) {
     arrows: [{ kind: 'valley', from: [0, 12], ctrl: [24, yFold * 0.7], to: [0, Math.min(H - 12, 2 * yFold - 8)] }],
   });
 
-  opSymmetricFold(state, steps, [0, yFold], [hw, Math.min(H - 16, yFold + hw * 1.15)], -1, {
+  const f22SweepAdj = clamp((ctx.sweepDeg - 42) * 1.1, -18, 22);
+  opSymmetricFold(state, steps, [0, yFold], [hw, clamp(yFold + hw * 1.15 - f22SweepAdj, yFold + 70, H - 14)], -1, {
     kind: 'taper',
     fold: 'valley',
-    title: '42° Diamond Wing Taper',
+    title: `${Math.round(ctx.sweepDeg)}° Diamond Wing Taper`,
     instruction: 'Fold both upper shoulders inward along the blue dashed lines to shape the narrow nose and swept diamond wings.',
-    landmark: '42° sweep',
+    landmark: `${Math.round(ctx.sweepDeg)}° sweep`,
     arrows: [
       { kind: 'valley', from: [-hw + 8, yFold + 12], ctrl: [-hw * 0.46, yFold + 34], to: [-10, yFold + hw * 0.7] },
       { kind: 'valley', from: [hw - 8, yFold + 12], ctrl: [hw * 0.46, yFold + 34], to: [10, yFold + hw * 0.7] },
@@ -2648,6 +2788,7 @@ function buildX29(state, steps, p, ctx) {
   const hw = W * 0.5;
   const keelMm = Math.max(2, p.keel_depth_mm);
   const halfSpanMm = clamp(ctx.halfSpanMm, 42, hw - keelMm);
+  const x29Lock = Math.round(p.nose_lock_layers);
 
   opFoldUnfold(state, steps, [{ p0: [0, 0], p1: [0, H], fold: 'valley' }], {
     kind: 'center',
@@ -2657,28 +2798,63 @@ function buildX29(state, steps, p, ctx) {
     arrows: [{ kind: 'fold_unfold', from: [hw * 0.72, H * 0.45], ctrl: [0, H * 0.34], to: [-hw * 0.72, H * 0.45] }],
   });
 
-  opSymmetricFold(state, steps, [0, 0], [hw, hw], -1, {
+  let yTopRef = 0;
+  let yBotRef = H;
+  if (x29Lock >= 1) {
+    // Stabilized X-29: front nose cuff(s) double paper mass ahead of the forward-swept wings
+    const nCuffs = Math.min(x29Lock, 3);
+    const cuffStep = 24;
+    for (let k = 1; k <= nCuffs; k++) {
+      const yFold = cuffStep * k;
+      const yFrom = k === 1 ? 8 : Math.max(6, cuffStep * (k - 1) + 4);
+      opSingleFold(state, steps, [-hw, yFold], [hw, yFold], -1, {
+        kind: k === nCuffs ? 'lock' : 'nose_cuff',
+        fold: 'valley',
+        title: k === 1 ? 'Fold Nose Cuff Down' : 'Roll Nose Weight Down',
+        instruction: `Fold the front edge down ${Math.round(cuffStep)} mm along the blue dashed line to move balance ahead of the forward-swept wings.`,
+        landmark: `${Math.round(yFold)} mm nose cuff`,
+        arrows: [{ kind: 'valley', from: [0, yFrom], ctrl: [20, yFold], to: [0, Math.min(H - 12, 2 * yFold - yFrom)] }],
+      });
+    }
+    yTopRef = cuffStep * nCuffs;
+  }
+
+  opSymmetricFold(state, steps, [0, yTopRef], [hw, Math.min(H - 10, yTopRef + hw)], -1, {
     kind: 'nose',
     fold: 'valley',
     title: 'Top Corners to Center',
     instruction: 'Fold both top corners inward along the blue dashed lines to meet at the center crease.',
     landmark: '45° nose',
     arrows: [
-      { kind: 'valley', from: [-hw + 8, 12], ctrl: [-hw * 0.48, 28], to: [-8, hw - 14] },
-      { kind: 'valley', from: [hw - 8, 12], ctrl: [hw * 0.48, 28], to: [8, hw - 14] },
+      { kind: 'valley', from: [-hw + 8, yTopRef + 12], ctrl: [-hw * 0.48, yTopRef + 28], to: [-8, yTopRef + hw - 14] },
+      { kind: 'valley', from: [hw - 8, yTopRef + 12], ctrl: [hw * 0.48, yTopRef + 28], to: [8, yTopRef + hw - 14] },
     ],
   });
 
-  const yEdge = clamp(hw / Math.tan(30 * DEG), hw * 1.15, H - 18);
-  opSymmetricFold(state, steps, [0, 0], [hw, yEdge], -1, {
+  if (x29Lock === 0) {
+    // Authentic FBW X-29: bottom aft cuff shifts folded paper mass behind the forward-swept Neutral Point
+    const yAftCuff = H - 30;
+    opSingleFold(state, steps, [-hw, yAftCuff], [hw, yAftCuff], 1, {
+      kind: 'aft_cuff',
+      fold: 'valley',
+      title: 'Fold Aft Engine Cuff Up',
+      instruction: 'Fold the bottom 30 mm edge up along the blue dashed line to match the real rear-heavy jet layout.',
+      landmark: '30 mm aft cuff',
+      arrows: [{ kind: 'valley', from: [0, H - 4], ctrl: [20, yAftCuff], to: [0, yAftCuff - 28] }],
+    });
+    yBotRef = yAftCuff;
+  }
+
+  const yEdge = clamp(yTopRef + hw / Math.tan(30 * DEG), yTopRef + hw * 1.15, yBotRef - 18);
+  opSymmetricFold(state, steps, [0, yTopRef], [hw, yEdge], -1, {
     kind: 'taper',
     fold: 'valley',
     title: 'Narrow Body Blank',
     instruction: 'Fold both slanted outer edges inward along the blue dashed lines to make a slim 2-layer body ready for cutting.',
     landmark: 'fuselage blank',
     arrows: [
-      { kind: 'valley', from: [-hw * 0.72, hw * 0.75], ctrl: [-hw * 0.36, hw * 0.90], to: [-8, hw * 1.08] },
-      { kind: 'valley', from: [hw * 0.72, hw * 0.75], ctrl: [hw * 0.36, hw * 0.90], to: [8, hw * 1.08] },
+      { kind: 'valley', from: [-hw * 0.72, yTopRef + hw * 0.75], ctrl: [-hw * 0.36, yTopRef + hw * 0.90], to: [-8, yTopRef + hw * 1.08] },
+      { kind: 'valley', from: [hw * 0.72, yTopRef + hw * 0.75], ctrl: [hw * 0.36, yTopRef + hw * 0.90], to: [8, yTopRef + hw * 1.08] },
     ],
   });
 
@@ -2689,17 +2865,17 @@ function buildX29(state, steps, p, ctx) {
     landmark: 'spine vertical',
   });
 
-  const yFinStart = H - 62;
+  const yFinStart = yBotRef - 62;
   const xFinBase = 26;
-  opFoldUnfold(state, steps, [{ p0: [0, yFinStart], p1: [xFinBase, H], fold: 'valley' }], {
+  opFoldUnfold(state, steps, [{ p0: [0, yFinStart], p1: [xFinBase, yBotRef], fold: 'valley' }], {
     kind: 'fin_crease',
     title: 'Pre-Crease Tail Fin',
     instruction: 'Fold the bottom rear corner diagonally up along the blue dashed line, crease sharply, and unfold.',
     landmark: 'fin diagonal',
-    arrows: [{ kind: 'fold_unfold', from: [3, H - 4], ctrl: [20, H - 14], to: [40, H - 22] }],
+    arrows: [{ kind: 'fold_unfold', from: [3, yBotRef - 4], ctrl: [20, yBotRef - 14], to: [40, yBotRef - 22] }],
   });
 
-  opInsideReverseTailFin(state, steps, yFinStart, xFinBase, H, {
+  opInsideReverseTailFin(state, steps, yFinStart, xFinBase, yBotRef, {
     title: 'Pop Up Tail Fin',
     instruction: 'Open the rear fold slightly and push the bottom corner up inside along the amber dotted line so the tail fin stands up.',
     landmark: 'reverse-fold fin',
@@ -2711,9 +2887,9 @@ function buildX29(state, steps, p, ctx) {
     landmark: `${Math.round(p.keel_depth_mm)} mm keel`,
   });
 
-  // Cut exact -30 deg forward-swept wing + close-coupled forward canard + aft strake matched to Wind Tunnel L
-  const L = ctx.lengthMm;
-  const yNose = clamp(H - L - 28, 12, 34);
+  // Cut exact forward-swept wing + close-coupled forward canard + aft strake matched to Wind Tunnel L
+  const yNose = Math.max(yTopRef, clamp(yBotRef - ctx.lengthMm, yTopRef, yBotRef - 160));
+  const L = yBotRef - yNose;
   const xRoot = keelMm + 10;
   const xCanTip = keelMm + halfSpanMm * 0.34;
   const xTip = keelMm + halfSpanMm;
@@ -2724,11 +2900,11 @@ function buildX29(state, steps, p, ctx) {
   const yWLeRoot = yNose + L * 0.54;
   const tanFwd = Math.tan(Math.min(-10, ctx.sweepDeg) * DEG); // negative!
   const yWLeTip = Math.max(yCanTeOut + 12, yWLeRoot + (xTip - xRoot) * tanFwd);
-  const yWTeRoot = Math.min(H - 36, yWLeRoot + L * 0.25);
+  const yWTeRoot = Math.min(yBotRef - 34, yWLeRoot + L * 0.25);
   const yWTeTip = Math.max(yWLeTip + 22, yWTeRoot + (xTip - xRoot) * tanFwd * 1.12);
   const xStrakeOut = keelMm + halfSpanMm * 0.30;
-  const yStrakeLe = Math.min(H - 26, yWTeRoot + 6);
-  const yStrakeTe = Math.min(H - 2, yNose + L);
+  const yStrakeLe = Math.min(yBotRef - 24, yWTeRoot + 6);
+  const yStrakeTe = Math.min(yBotRef - 2, yNose + L);
 
   const mapW = (x, y) => [2 * keelMm - x, y];
   const keptRegions = [
@@ -2757,6 +2933,19 @@ function buildX29(state, steps, p, ctx) {
     instruction: `Open all wings to match the Front Profile below (${Math.round(halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}) with the tail fin upright.`,
     landmark: `${Math.round(halfSpanMm * 2)} mm span`,
   });
+
+  if (p.winglet_height_mm > 2) {
+    const cosD = Math.cos(p.dihedral_deg * DEG);
+    const xTipFold = clamp(halfSpanMm * cosD, 24, (hw - keelMm - 6) * cosD);
+    opWingletOrPleatStep(state, steps, {
+      xFoldR: xTipFold, yTop: yWLeTip, yBot: yWTeTip,
+      heightMm: p.winglet_height_mm, cantDeg: p.winglet_cant_deg,
+      isPleat: false, isInboard: false,
+      title: 'Wingtip Stabilizers',
+      instruction: `Fold both outer wingtips up along the blue dashed lines (${Math.round(p.winglet_height_mm)} mm tall; check Front Profile below).`,
+      landmark: `${Math.round(p.winglet_height_mm)} mm fin`,
+    });
+  }
 
   if (Math.abs(p.elevator_deg) > 0.3 || Math.abs(p.camber_pct) > 0.3) {
     opTrimReflex(state, steps, { elevDeg: p.elevator_deg, camberPct: p.camber_pct });
@@ -2851,6 +3040,7 @@ export function simulateOrigamiBlueprint(spec, sheet, geomCtx = null) {
   const fys = finalState.faces.flatMap((f) => f.pts.map((pt) => pt[1]));
   const spanMm = Math.max(...fxs) - Math.min(...fxs);
   const lengthMm = Math.max(...fys) - Math.min(...fys);
+  const massProps = computeFoldedMassProps(steps, W, H);
 
   return {
     W,
@@ -2862,6 +3052,54 @@ export function simulateOrigamiBlueprint(spec, sheet, geomCtx = null) {
     discardedAreaMm2: state.discardedAreaMm2,
     discardedAreaPct: (state.discardedAreaMm2 / (W * H)) * 100,
     finalDimsMm: { spanMm, lengthMm },
+    massProps,
+  };
+}
+
+/**
+ * Integrate exact polygon areas and longitudinal centroids across the last flat-folded
+ * sheet state so 3D physics derives aircraft mass and CG directly from the real folded paper.
+ */
+function computeFoldedMassProps(steps, W, H) {
+  let target = null;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    if (steps[i].afterState && steps[i].afterState.isFlatStep) {
+      target = steps[i].afterState;
+      break;
+    }
+  }
+  if (!target) target = steps[steps.length - 1].afterState;
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let sumA = 0;
+  let sumAY = 0;
+  for (const f of target.faces) {
+    const pts = f.pts;
+    let a2 = 0;
+    let cyAcc = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[(i + 1) % pts.length];
+      const cr = x0 * y1 - x1 * y0;
+      a2 += cr;
+      cyAcc += (y0 + y1) * cr;
+      if (y0 < minY) minY = y0;
+      if (y0 > maxY) maxY = y0;
+    }
+    const absA = Math.abs(0.5 * a2);
+    if (absA > 1e-6 && Math.abs(a2) > 1e-6) {
+      const fcy = cyAcc / (3 * a2);
+      sumA += absA;
+      sumAY += absA * fcy;
+    }
+  }
+  const len = Math.max(1, maxY - minY);
+  const cgY = sumA > 1e-6 ? sumAY / sumA : minY + 0.5 * len;
+  return {
+    keptAreaFrac: clamp(sumA / Math.max(1, W * H), 0.15, 1.0),
+    cgFracX: clamp((cgY - minY) / len, 0.12, 0.85),
+    lengthMm: len,
   };
 }
 

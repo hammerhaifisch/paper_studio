@@ -3,9 +3,9 @@
  * simulated step diagram adapter (Master Crease Map + exact Before/After states).
  */
 
-import { clamp } from './math.js?v=20261229-05';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-05';
-import { FOLD_META, renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-05';
+import { clamp } from './math.js?v=20261229-06';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-06';
+import { FOLD_META, renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-06';
 export { FOLD_META };
 
 const LANDMARKS = Object.freeze([
@@ -86,6 +86,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
       issues,
       steps: [],
       creases: [],
+      massProps: null,
     };
   }
 
@@ -187,6 +188,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
     tools_required: sim.toolsRequired,
     discarded_area_pct: sim.discardedAreaPct,
     final_dims_mm: sim.finalDimsMm,
+    massProps: sim.massProps,
     warnings,
     issues,
     steps: sim.steps,
