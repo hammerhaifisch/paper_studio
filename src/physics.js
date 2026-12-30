@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-06';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-06';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-06';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-07';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-07';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-07';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -116,7 +116,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       : targetLen;
 
     const y0 = 0.0022, y1 = halfSpan * 0.48, y2 = halfSpan;
-    const yRoot = keelH > 0.001 ? y0 : 0;
+    const yRoot = 0;
     noseLayers = (p.family === 'f117' || p.family === 'x29')
       ? 2.0 + p.nose_lock_layers * 2.2
       : p.family === 'b2'
@@ -195,36 +195,22 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       xTe1 = xTeB; xTe2 = xTeC; z1 = zB; z2 = zC;
 
       const s0 = [0, 0, 0];
-      const s1 = [length * 0.34, 0, 0.017];
-      const s2 = [length * 0.62, 0, 0.013];
-      const s3 = [xTe0 * 0.98, 0, 0];
+      const sPeak = [length * 0.40, 0, 0.0175];
+      const sTail = [xTe0 * 0.98, 0, 0];
       for (const side of [1, -1]) {
-        // 4 watertight shared-vertex triangular/diamond dorsal stealth facets resting flush on the wing
-        const p0 = [xLeA * 0.52, side * yA * 0.52, zDihed(yA * 0.52)];
-        const p1 = [xLeA, side * yA, zA];
-        const p2 = [length * 0.56, side * yA * 1.18, zDihed(yA * 1.18)];
-        const p3 = [xTeA * 0.98, side * yA, zA];
-        const p4 = [xLeB * 0.70, side * yB * 0.60, zDihed(yB * 0.60)];
-        const p5 = [length * 0.60, side * yB * 0.62, zDihed(yB * 0.62)];
+        // 2 clean watertight single-apex pyramid dorsal facets resting flush on the wing
+        const pLeA = [xLeA, side * yA, zA];
+        const pMidA = [length * 0.48, side * yA, zA];
+        const pTeA = [xTeA * 0.98, side * yA, zA];
         quads.push({
           role: 'nose_fold', faceted: true,
-          le_in: s0, te_in: s1, le_out: p0, te_out: p1,
+          le_in: s0, te_in: sPeak, le_out: pLeA, te_out: pMidA,
           layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.22, side,
         });
         quads.push({
           role: 'nose_fold', faceted: true,
-          le_in: s1, te_in: s2, le_out: p1, te_out: p2,
-          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.26, side,
-        });
-        quads.push({
-          role: 'nose_fold', faceted: true,
-          le_in: s2, te_in: s3, le_out: p2, te_out: p3,
-          layers: Math.max(1.5, noseLayers * 0.75), camber: 0, elevRad: 0, span0: 0, span1: 0.26, side,
-        });
-        quads.push({
-          role: 'nose_fold', faceted: true,
-          le_in: p1, te_in: p2, le_out: p4, te_out: p5,
-          layers: Math.max(1.4, noseLayers * 0.65), camber: 0, elevRad: 0, span0: 0.22, span1: 0.36, side,
+          le_in: sPeak, te_in: sTail, le_out: pMidA, te_out: pTeA,
+          layers: Math.max(1.5, noseLayers * 0.75), camber: 0, elevRad: 0, span0: 0, span1: 0.22, side,
         });
         // 3 planar faceted wing panels tracing the W-chevron planform
         quads.push({ role: 'wing', faceted: true, le_in: [xLe0, side * yRoot, zDihed(yRoot)], te_in: [xTe0, side * yRoot, zDihed(yRoot)], le_out: [xLeA, side * yA, zA], te_out: [xTeA, side * yA, zA], layers: innerL, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.0, span1: 0.22, side });
@@ -247,16 +233,16 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       for (const side of [1, -1]) {
         // Watertight dorsal chined cockpit spine flush along (yIn, zIn)
         quads.push({
-          role: 'nose_fold',
-          le_in: [0, 0, 0], te_in: [length * 0.30, 0, 0.009],
-          le_out: [xLe0, side * yIn, zIn], te_out: [length * 0.44, side * yIn, zIn],
-          layers: noseLayers, camber: 0.004, elevRad: 0, span0: 0, span1: 0.24, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [0, 0, 0], te_in: [length * 0.32, 0, 0.0075],
+          le_out: [xLe0, side * yIn, zIn], te_out: [length * 0.36, side * yIn, zIn],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.24, side,
         });
         quads.push({
-          role: 'nose_fold',
-          le_in: [length * 0.30, 0, 0.009], te_in: [length * 0.95, 0, 0.002],
-          le_out: [length * 0.44, side * yIn, zIn], te_out: [length * 0.95, side * yIn, zIn],
-          layers: Math.max(1.8, noseLayers * 0.78), camber: 0.002, elevRad: 0, span0: 0, span1: 0.24, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.32, 0, 0.0075], te_in: [length * 0.95, 0, 0.002],
+          le_out: [length * 0.36, side * yIn, zIn], te_out: [length * 0.95, side * yIn, zIn],
+          layers: Math.max(1.8, noseLayers * 0.78), camber: 0, elevRad: 0, span0: 0, span1: 0.24, side,
         });
         // Inner fuselage/boom deck + outer 42° clipped-diamond main wing
         quads.push({ role: 'wing', le_in: [0, side * yRoot, zDihed(yRoot)], te_in: [xTeBoom, side * yRoot, zDihed(yRoot)], le_out: [xLe0, side * yIn, zIn], te_out: [xTeBoom, side * yIn, zIn], layers: innerL, camber: wingCam * 0.45, elevRad: 0, span0: 0.0, span1: 0.24, side });
@@ -297,17 +283,17 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       const nacCrestTeZ = zNac + 0.0055;
 
       for (const side of [1, -1]) {
-        // Blended chine dorsal spine anchored flush at yChine, zCh
+        // Blended chine dorsal spine anchored flush along exact inner wing LE and (yChine, zCh)
         quads.push({
           role: 'nose_fold', faceted: true,
-          le_in: [0, 0, 0], te_in: [length * 0.28, 0, 0.008],
-          le_out: [xLe0 * 0.60, side * yChine * 0.60, zDihed(yChine * 0.60)], te_out: [xLe0, side * yChine, zCh],
+          le_in: [0, 0, 0], te_in: [length * 0.40, 0, 0.007],
+          le_out: [xLe0, side * yChine, zCh], te_out: [length * 0.40, side * yChine, zCh],
           layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.16, side,
         });
         quads.push({
           role: 'nose_fold', faceted: true,
-          le_in: [length * 0.28, 0, 0.008], te_in: [xTeRoot * 0.98, 0, 0.003],
-          le_out: [xLe0, side * yChine, zCh], te_out: [xTeRoot * 0.98, side * yChine, zCh],
+          le_in: [length * 0.40, 0, 0.007], te_in: [xTeRoot * 0.98, 0, 0.003],
+          le_out: [length * 0.40, side * yChine, zCh], te_out: [xTeRoot * 0.98, side * yChine, zCh],
           layers: Math.max(2.0, noseLayers * 0.78), camber: 0, elevRad: 0, span0: 0, span1: 0.16, side,
         });
         // Watertight tented J58 engine nacelle fairing seated flush on wing inner & outer bases
@@ -342,24 +328,24 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
 
       for (const side of [1, -1]) {
         quads.push({
-          role: 'nose_fold',
-          le_in: [0, 0, 0], te_in: [length * 0.28, 0, 0.008],
-          le_out: [xLe0 * 0.70, side * yRootCh * 0.70, zDihed(yRootCh * 0.70)], te_out: [xLe0, side * yRootCh, zR],
-          layers: noseLayers, camber: 0.004, elevRad: 0, span0: 0, span1: 0.14, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [0, 0, 0], te_in: [length * 0.36, 0, 0.007],
+          le_out: [xLe0, side * yRootCh, zR], te_out: [length * 0.36, side * yRootCh, zR],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.14, side,
         });
         quads.push({
-          role: 'nose_fold',
-          le_in: [length * 0.28, 0, 0.008], te_in: [length * 0.95, 0, 0.003],
-          le_out: [xLe0, side * yRootCh, zR], te_out: [length * 0.95, side * yRootCh, zR],
-          layers: Math.max(1.8, noseLayers * 0.78), camber: 0.003, elevRad: 0, span0: 0, span1: 0.14, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.36, 0, 0.007], te_in: [length * 0.95, 0, 0.003],
+          le_out: [length * 0.36, side * yRootCh, zR], te_out: [length * 0.95, side * yRootCh, zR],
+          layers: Math.max(1.8, noseLayers * 0.78), camber: 0, elevRad: 0, span0: 0, span1: 0.14, side,
         });
         quads.push({ role: 'wing', le_in: [0, side * yRoot, zDihed(yRoot)], te_in: [xTe0, side * yRoot, zDihed(yRoot)], le_out: [xLe0, side * yRootCh, zR], te_out: [xTe0, side * yRootCh, zR], layers: innerL, camber: wingCam * 0.4, elevRad: 0, span0: 0.0, span1: 0.14, side });
         quads.push({ role: 'wing', le_in: [xLe0, side * yRootCh, zR], te_in: [xTeWing, side * yRootCh, zR], le_out: [xLe1, side * yMid, z1], te_out: [xTeWing, side * yMid, z1], layers: innerL * 0.85, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.14, span1: 0.57, side });
         quads.push({ role: 'wing', le_in: [xLe1, side * yMid, z1], te_in: [xTeWing, side * yMid, z1], le_out: [xLeTip, side * yTip, zTip], te_out: [xTeTip, side * yTip, zTip], layers: outerL, camber: wingCam * 0.75, elevRad: elevDeg * DEG, span0: 0.57, span1: 1.0, side });
       }
       const finH = Math.max(0.032, keelH * 1.45);
-      const zFinBase = 0.008 + ((0.66 - 0.28) / (0.95 - 0.28)) * (0.003 - 0.008);
-      const qFin = { role: 'winglet', le_in: [length * 0.66, 0, zFinBase], te_in: [length * 0.95, 0, 0.003], le_out: [length * 0.84, 0, zFinBase + finH], te_out: [length * 0.96, 0, zFinBase + finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
+      const zFinBase = 0.007 + ((0.66 - 0.36) / (0.95 - 0.36)) * (0.003 - 0.007);
+      const qFin = { role: 'winglet', le_in: [length * 0.66, 0, zFinBase], te_in: [length * 0.95, 0, 0.003], le_out: [length * 0.84, 0, zFinBase + finH], te_out: [length * 0.96, 0, 0.003 + finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
       quads.push(qFin);
       wingletSideArea += quadArea(qFin);
     } else if (p.family === 'x29') {
@@ -377,16 +363,16 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
 
       for (const side of [1, -1]) {
         quads.push({
-          role: 'nose_fold',
-          le_in: [0, 0, 0], te_in: [length * 0.28, 0, 0.008],
-          le_out: [length * 0.16, side * yRootCh * 0.75, zDihed(yRootCh * 0.75)], te_out: [length * 0.28, side * yRootCh, zR],
-          layers: noseLayers, camber: 0.003, elevRad: 0, span0: 0, span1: 0.15, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [0, 0, 0], te_in: [length * 0.28, 0, 0.007],
+          le_out: [length * 0.18, side * yRootCh, zR], te_out: [length * 0.28, side * yRootCh, zR],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.15, side,
         });
         quads.push({
-          role: 'nose_fold',
-          le_in: [length * 0.28, 0, 0.008], te_in: [length * 0.96, 0, 0.003],
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.28, 0, 0.007], te_in: [length * 0.96, 0, 0.003],
           le_out: [length * 0.28, side * yRootCh, zR], te_out: [length * 0.96, side * yRootCh, zR],
-          layers: Math.max(1.8, noseLayers * 0.75), camber: 0.002, elevRad: 0, span0: 0, span1: 0.15, side,
+          layers: Math.max(1.8, noseLayers * 0.75), camber: 0, elevRad: 0, span0: 0, span1: 0.15, side,
         });
         // Forebody fuselage deck + forward-swept main wing panels
         quads.push({ role: 'wing', le_in: [0, side * yRoot, zDihed(yRoot)], te_in: [length * 0.96, side * yRoot, zDihed(yRoot)], le_out: [length * 0.18, side * yRootCh, zR], te_out: [length * 0.96, side * yRootCh, zR], layers: innerL, camber: wingCam * 0.35, elevRad: 0, span0: 0.0, span1: 0.15, side });
@@ -400,14 +386,14 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
         tailArm = length * 0.89;
       }
       const finH = Math.max(0.032, keelH * 1.45);
-      const zFinLe = 0.008 + ((0.68 - 0.28) / (0.96 - 0.28)) * (0.003 - 0.008);
+      const zFinLe = 0.007 + ((0.68 - 0.28) / (0.96 - 0.28)) * (0.003 - 0.007);
       const qFin = { role: 'winglet', le_in: [length * 0.68, 0, zFinLe], te_in: [length * 0.96, 0, 0.003], le_out: [length * 0.86, 0, zFinLe + finH], te_out: [length * 0.97, 0, 0.003 + finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
       quads.push(qFin);
       wingletSideArea += quadArea(qFin);
     } else if (p.family === 'shuttle') {
       // Space Shuttle Orbiter: blunt hypersonic fuselage + 78° inner strake / 45° outer double-delta + watertight dorsal payload bay + tall 45° vertical tail
       const shSweepR = Math.max(24 * DEG, sweepR);
-      xLe0 = length * 0.16;
+      xLe0 = length * 0.12;
       const yBody = halfSpan * 0.18, yKink = halfSpan * 0.36, yTip = halfSpan;
       const xLeKink = Math.min(xLe0 + (yKink - yBody) * Math.tan(78 * DEG), length * 0.45);
       const xLeTip = Math.min(xLeKink + (yTip - yKink) * Math.tan(shSweepR), length * 0.74);
@@ -421,34 +407,34 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       const yTop = yBody * 0.78;
       const zTop = zB + 0.011;
       for (const side of [1, -1]) {
-        const yLe55 = yRoot + 0.55 * (yBody - yRoot);
-        const yLe85 = yRoot + 0.85 * (yBody - yRoot);
-        const pLe55 = [0.55 * xLe0, side * yLe55, zDihed(yLe55)];
-        const pLe85 = [0.85 * xLe0, side * yLe85, zDihed(yLe85)];
-        // Watertight 4-quad boxy dorsal payload bay resting flush on wing at (yBody, zB)
+        const W1 = [xLe0, side * yBody, zB];
+        const W12 = [0.5 * (xLe0 + xBay0), side * yBody, zB];
+        const W2 = [xBay0, side * yBody, zB];
+        const T0 = [xBay0, side * yTop, zTop];
+        // Watertight 4-quad boxy dorsal payload bay resting flush along exact inner wing LE and (yBody, zB)
         quads.push({
           role: 'nose_fold', faceted: true,
           le_in: [0, 0, 0], te_in: [xBay0, 0, zTop + 0.002],
-          le_out: pLe55, te_out: [xBay0, side * yTop, zTop],
-          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.15, side,
+          le_out: W1, te_out: T0,
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.18, side,
         });
         quads.push({
           role: 'nose_fold', faceted: true,
           le_in: [xBay0, 0, zTop + 0.002], te_in: [xBay1, 0, zTop + 0.001],
-          le_out: [xBay0, side * yTop, zTop], te_out: [xBay1, side * yTop, zTop + 0.001 - 0.002],
+          le_out: T0, te_out: [xBay1, side * yTop, zTop - 0.001],
           layers: Math.max(2.0, noseLayers * 0.8), camber: 0, elevRad: 0, span0: 0, span1: 0.15, side,
         });
         quads.push({
           role: 'nose_fold', faceted: true,
-          le_in: [xBay0, side * yTop, zTop], te_in: [xBay1, side * yTop, zTop - 0.001],
-          le_out: [xBay0, side * yBody, zB], te_out: [xBay1, side * yBody, zB],
+          le_in: T0, te_in: [xBay1, side * yTop, zTop - 0.001],
+          le_out: W2, te_out: [xBay1, side * yBody, zB],
           layers: Math.max(1.8, noseLayers * 0.7), camber: 0, elevRad: 0, span0: 0.14, span1: 0.18, side,
         });
         quads.push({
           role: 'nose_fold', faceted: true,
-          le_in: pLe55, te_in: [xBay0, side * yTop, zTop],
-          le_out: pLe85, te_out: [xBay0, side * yBody, zB],
-          layers: Math.max(1.8, noseLayers * 0.7), camber: 0, elevRad: 0, span0: 0.10, span1: 0.18, side,
+          le_in: W1, te_in: T0,
+          le_out: W12, te_out: W2,
+          layers: Math.max(1.8, noseLayers * 0.7), camber: 0, elevRad: 0, span0: 0.14, span1: 0.18, side,
         });
         // Blunt fuselage belly + 78° inner strake + 45° outer double-delta wing
         quads.push({ role: 'wing', le_in: [0, side * yRoot, zDihed(yRoot)], te_in: [xTe0, side * yRoot, zDihed(yRoot)], le_out: [xLe0, side * yBody, zB], te_out: [xTe0, side * yBody, zB], layers: innerL, camber: wingCam * 0.4, elevRad: 0, span0: 0.0, span1: 0.18, side });
@@ -477,16 +463,16 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
 
       for (const side of [1, -1]) {
         quads.push({
-          role: 'nose_fold',
-          le_in: [0, 0, -0.002], te_in: [length * 0.28, 0, 0.005],
-          le_out: [xLe0 * 0.72, side * yFuse * 0.70, zDihed(yFuse * 0.70)], te_out: [xLe0 + 0.01, side * yFuse, zF],
-          layers: noseLayers, camber: 0.002, elevRad: 0, span0: 0, span1: 0.14, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [0, 0, 0], te_in: [length * 0.30, 0, 0.0045],
+          le_out: [xLe0, side * yFuse, zF], te_out: [length * 0.30, side * yFuse, zF],
+          layers: noseLayers, camber: 0, elevRad: 0, span0: 0, span1: 0.14, side,
         });
         quads.push({
-          role: 'nose_fold',
-          le_in: [length * 0.28, 0, 0.005], te_in: [xTe0, 0, 0.003],
-          le_out: [xLe0 + 0.01, side * yFuse, zF], te_out: [xTe0, side * yFuse, zF],
-          layers: Math.max(1.8, noseLayers * 0.75), camber: 0.002, elevRad: 0, span0: 0, span1: 0.14, side,
+          role: 'nose_fold', faceted: true,
+          le_in: [length * 0.30, 0, 0.0045], te_in: [xTe0, 0, 0.003],
+          le_out: [length * 0.30, side * yFuse, zF], te_out: [xTe0, side * yFuse, zF],
+          layers: Math.max(1.8, noseLayers * 0.75), camber: 0, elevRad: 0, span0: 0, span1: 0.14, side,
         });
         quads.push({ role: 'wing', le_in: [0, side * yRoot, zDihed(yRoot)], te_in: [xTe0, side * yRoot, zDihed(yRoot)], le_out: [xLe0, side * yFuse, zF], te_out: [xTe0, side * yFuse, zF], layers: innerL, camber: wingCam * 0.3, elevRad: 0, span0: 0.0, span1: 0.14, side });
         quads.push({ role: 'wing', le_in: [xLe0, side * yFuse, zF], te_in: [xTe0, side * yFuse, zF], le_out: [xLeA, side * yA, zA], te_out: [xTe1, side * yA, zA], layers: innerL * 0.85, camber: wingCam, elevRad: elevDeg * DEG, span0: 0.14, span1: 0.34, side });
@@ -495,7 +481,8 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       }
 
       const finH = Math.max(0.024, keelH * 1.15);
-      const qFin = { role: 'winglet', le_in: [length * 0.68, 0, 0.003], te_in: [xTe0, 0, 0.003], le_out: [length * 0.86, 0, 0.003 + finH], te_out: [length * 0.98, 0, 0.003 + finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
+      const zFinLe = 0.0045 + ((length * 0.68 - length * 0.30) / Math.max(1e-4, xTe0 - length * 0.30)) * (0.003 - 0.0045);
+      const qFin = { role: 'winglet', le_in: [length * 0.68, 0, zFinLe], te_in: [xTe0, 0, 0.003], le_out: [length * 0.86, 0, zFinLe + finH], te_out: [length * 0.98, 0, 0.003 + finH], layers: 2.0, camber: 0, elevRad: 0, span0: 0, span1: 0, side: 1 };
       quads.push(qFin);
       wingletSideArea += quadArea(qFin);
     } else {
@@ -520,7 +507,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
       z1 = zDihed(y1); z2 = zDihed(y2);
       const noseBlockEnd = clamp(xLe0 + length * (0.24 + 0.22 * effNose), length * 0.18, length * 0.56);
       const noseHalfW = halfSpan * 0.26;
-      const noseLeOutX = Math.min(xLe0 + noseHalfW * Math.tan(clSweepR), length * 0.60);
+      const noseLeOutX = xLe0 + (noseHalfW / y1) * (xLe1 - xLe0);
       const noseTeOutX = Math.max(noseLeOutX + 0.016, noseBlockEnd * 0.90);
       const noseOutZ = zDihed(noseHalfW);
       for (const side of [1, -1]) {
@@ -540,11 +527,11 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     // Ventral V-keel, winglets / twin canted tails / butterfly V-tail, and forward canards
     for (const side of [1, -1]) {
       if (keelH > 0.001) {
-        const kNoseX = length * 0.05;
-        const kTopY = side * y0;
+        const kNoseX = p.family === 'canard' ? length * 0.08 : length * 0.04;
+        const kTopY = side * 0.0004;
         const qK = {
-          role: 'keel', le_in: [kNoseX, kTopY, zDihed(y0)], te_in: [xTe0, kTopY, zDihed(y0)],
-          le_out: [kNoseX + length * 0.14, side * 0.0004, -keelH * 0.30], te_out: [xTe0, side * 0.0004, -keelH],
+          role: 'keel', le_in: [kNoseX, kTopY, 0], te_in: [xTe0, kTopY, 0],
+          le_out: [Math.min(xTe0 - 0.015, kNoseX + length * 0.14), side * 0.0002, -keelH * 0.30], te_out: [xTe0, side * 0.0002, -keelH],
           layers: Math.max(2, noseLayers * 0.55), camber: 0, elevRad: 0, span0: 0, span1: 0.05, side,
         };
         quads.push(qK);
@@ -616,9 +603,9 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
 
       if (p.canard_ratio > 0.04) {
         const cs = halfSpan * clamp(p.canard_ratio, 0.05, ob.canard_ratio[1]) * 0.95;
-        const cX0 = p.family === 'x29' ? length * 0.24 : p.family === 'typhoon' ? length * 0.14 : length * 0.04;
-        const cLen = p.family === 'x29' ? length * 0.14 : length * 0.13;
-        const cY0 = p.family === 'x29' ? halfSpan * 0.15 * 0.85 : p.family === 'typhoon' ? halfSpan * 0.14 * 0.80 : yRoot;
+        const cX0 = p.family === 'x29' ? length * 0.24 : p.family === 'typhoon' ? length * 0.14 : length * 0.06;
+        const cLen = length * 0.14;
+        const cY0 = p.family === 'x29' ? halfSpan * 0.15 * 0.85 : p.family === 'typhoon' ? halfSpan * 0.14 * 0.40 : 0;
         const cZ0 = zDihed(cY0);
         const cZ1 = zDihed(cs);
         const q = {
@@ -659,7 +646,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     elevDeg = clamp(s.elevator_deg, sb.elevator_deg[0], sb.elevator_deg[1]);
     wingCam = clamp(s.camber_pct, sb.camber_pct[0], sb.camber_pct[1]) / 100;
     const swR = sweepDeg * DEG, dhR = dihedDeg * DEG;
-    const y0 = 0.0025, y1 = halfSpan * 0.5, y2 = halfSpan;
+    const y0 = 0, y1 = halfSpan * 0.5, y2 = halfSpan;
     xLe0 = 0; xLe1 = y1 * Math.tan(swR); xLe2 = y2 * Math.tan(swR);
     const c1 = 0.5 * (cRoot + cTip);
     xTe0 = cRoot; xTe1 = xLe1 + c1; xTe2 = xLe2 + cTip;
@@ -671,7 +658,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     wingletH = clamp(s.winglet_height_mm, sb.winglet_height_mm[0], sb.winglet_height_mm[1]) / 1000;
 
     for (const side of [1, -1]) {
-      quads.push({ role: 'wing', le_in: [0, side * y0, 0], te_in: [cRoot, side * y0, 0], le_out: [xLe1, side * y1, z1], te_out: [xTe1, side * y1, z1], layers: 2.2, camber: wingCam, elevRad: hasTail ? 0 : elevDeg * DEG, span0: 0.02, span1: 0.5, side });
+      quads.push({ role: 'wing', le_in: [0, side * y0, 0], te_in: [cRoot, side * y0, 0], le_out: [xLe1, side * y1, z1], te_out: [xTe1, side * y1, z1], layers: 2.2, camber: wingCam, elevRad: hasTail ? 0 : elevDeg * DEG, span0: 0, span1: 0.5, side });
       quads.push({ role: 'wing', le_in: [xLe1, side * y1, z1], te_in: [xTe1, side * y1, z1], le_out: [xLe2, side * y2, z2], te_out: [xTe2, side * y2, z2], layers: 1.5, camber: wingCam * 0.85, elevRad: hasTail ? 0 : elevDeg * DEG, span0: 0.5, span1: 1.0, side });
       quads.push({ role: 'keel', isBoom: true, le_in: [-0.032, 0, 0.0035], te_in: [length, 0, 0.0018], le_out: [-0.022, side * 0.0022, -0.009], te_out: [length, side * 0.001, -0.004], layers: 3.0, camber: 0, elevRad: 0, span0: 0, span1: 0.02, side });
       if (wingletH > 0.002) {
@@ -698,7 +685,8 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     const balKg = clamp(s.ballast_grams, sb.ballast_grams[0], sb.ballast_grams[1]) / 1000;
     massKg = surfMass + balKg;
     const bFrac = balKg / massKg;
-    let cx = bFrac * (cRoot * clamp(s.ballast_x_pct, sb.ballast_x_pct[0], sb.ballast_x_pct[1]) / 100);
+    const ballastX = -0.032 + (cRoot + 0.032) * clamp(s.ballast_x_pct, sb.ballast_x_pct[0], sb.ballast_x_pct[1]) / 100;
+    let cx = bFrac * ballastX;
     for (const q of quads) {
       cx += (1 - bFrac) * (quadArea(q) * arealDensity * q.layers / surfMass) * quadCentroid(q)[0];
     }

@@ -4,9 +4,9 @@
  * stress contour isolines, speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-06';
-import { DEG } from './config.js?v=20261229-06';
-import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-06';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-07';
+import { DEG } from './config.js?v=20261229-07';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-07';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -334,12 +334,19 @@ export function buildVolumetricAircraftBuffers(ir, flutterPhase = 0) {
       const gx = le[0] + u * (te[0] - le[0]);
       const gy = le[1] + u * (te[1] - le[1]);
       const gz = le[2] + u * (te[2] - le[2]);
+      // Evaluate local tangents at interior safe parameters so triangular facets never hit degenerate zero-length cross products
+      const uSafe = clamp(u, 0.05, 0.95);
+      const vSafe = clamp(v, 0.05, 0.95);
+      const leS = [q.le_in[0] * (1 - vSafe) + q.le_out[0] * vSafe, q.le_in[1] * (1 - vSafe) + q.le_out[1] * vSafe, q.le_in[2] * (1 - vSafe) + q.le_out[2] * vSafe];
+      const teS = [q.te_in[0] * (1 - vSafe) + q.te_out[0] * vSafe, q.te_in[1] * (1 - vSafe) + q.te_out[1] * vSafe, q.te_in[2] * (1 - vSafe) + q.te_out[2] * vSafe];
+      const inS = [q.le_in[0] * (1 - uSafe) + q.te_in[0] * uSafe, q.le_in[1] * (1 - uSafe) + q.te_in[1] * uSafe, q.le_in[2] * (1 - uSafe) + q.te_in[2] * uSafe];
+      const outS = [q.le_out[0] * (1 - uSafe) + q.te_out[0] * uSafe, q.le_out[1] * (1 - uSafe) + q.te_out[1] * uSafe, q.le_out[2] * (1 - uSafe) + q.te_out[2] * uSafe];
       // Multiply spanwise edge by sideSign so port (side=-1) and starboard (side=+1) normals mirror cleanly upward (+z)
-      let nDir = unit3(cross3(sub3(te, le), sc3(sub3(q.le_out, q.le_in), sideSign)));
+      let nDir = unit3(cross3(sub3(teS, leS), sc3(sub3(outS, inS), sideSign)));
       const isHoriz = q.role === 'wing' || q.role === 'nose_fold' || q.role === 'tail' || q.role === 'canard';
-      // Weld left/right centerline edges vertically so dorsal ridges and flat flying wings show zero seam gap
+      // Weld left/right centerline edges vertically so dorsal ridges and flat flying wings show zero seam gap or forward apex poke
       if (isHoriz && Math.abs(gy) < 1e-5) {
-        nDir = unit3([nDir[0], 0, nDir[2]]);
+        nDir = unit3([u === 0 ? 0 : nDir[0], 0, nDir[2]]);
       }
       const sf = isHoriz
         ? clamp(Math.abs(gy) / hs, 0, 1)

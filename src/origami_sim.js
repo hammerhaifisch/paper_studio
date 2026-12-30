@@ -6,8 +6,8 @@
  * edge-length isometry, area conservation, and step-to-step continuity.
  */
 
-import { clamp } from './math.js?v=20261229-06';
-import { DEG } from './config.js?v=20261229-06';
+import { clamp } from './math.js?v=20261229-07';
+import { DEG } from './config.js?v=20261229-07';
 
 const EPS = 1e-4;
 const MIN_FACE_AREA = 0.02; // mm^2; drop degenerate numerical slivers
@@ -813,6 +813,7 @@ function opCutHalfRegions(state, steps, keptRegions, cutGuidePolylines, meta) {
       continue;
     }
     for (const reg of keptRegions) {
+      if (reg.matchGroup && !reg.matchGroup(f)) continue;
       const ccw = ensureCCW(reg.poly);
       const clipped = clipFaceToConvexPoly(f, ccw);
       if (clipped) {
@@ -1007,8 +1008,8 @@ function opOpenWings(state, steps, keelMm, opts, meta) {
     kind: meta.kind || 'open',
     action: 'open',
     title: meta.title,
-    instruction: meta.instruction,
-    landmark: meta.landmark,
+    instruction: meta.instruction.replace('{span}', String(Math.round(halfSpanAfter * 2))),
+    landmark: meta.landmark.replace('{span}', String(Math.round(halfSpanAfter * 2))),
     fold: 'open',
     tools: [],
     beforeState,
@@ -1028,6 +1029,27 @@ function opOpenWings(state, steps, keelMm, opts, meta) {
 function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cantDeg, isPleat, pleatStyle = 'nacelle', isInboard, hingeR = null, title, instruction, landmark, kind }) {
   const step = steps.length + 1;
   const beforeState = cloneState(state);
+  // Clip pleat / payload_box strips to the actual folded wing leading edge at x = xFoldR
+  let effYTop = yTop;
+  if (isPleat) {
+    let wingMinYAtFold = Infinity;
+    for (const f of beforeState.faces) {
+      if (f.group === 'dorsal_fin' || f.group === 'keel' || f.group === 'winglet') continue;
+      for (let i = 0; i < f.pts.length; i++) {
+        const a = f.pts[i];
+        const b = f.pts[(i + 1) % f.pts.length];
+        if ((a[0] <= xFoldR && b[0] >= xFoldR) || (b[0] <= xFoldR && a[0] >= xFoldR)) {
+          const dx = b[0] - a[0];
+          const t = Math.abs(dx) > 1e-5 ? (xFoldR - a[0]) / dx : 0;
+          const wy = a[1] + t * (b[1] - a[1]);
+          if (wy < wingMinYAtFold) wingMinYAtFold = wy;
+        }
+      }
+    }
+    if (Number.isFinite(wingMinYAtFold)) {
+      effYTop = Math.max(yTop, wingMinYAtFold + 2);
+    }
+  }
   const hingeL = hingeR ? [[-hingeR[0][0], hingeR[0][1]], [-hingeR[1][0], hingeR[1][1]]] : null;
   const guideLines = isInboard && hingeR
     ? [
@@ -1035,8 +1057,8 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
         { p1: hingeL[0], p2: hingeL[1], fold: 'valley' },
       ]
     : [
-        { p1: [xFoldR, yTop], p2: [xFoldR, yBot], fold: isPleat ? 'pleat' : 'valley' },
-        { p1: [-xFoldR, yTop], p2: [-xFoldR, yBot], fold: isPleat ? 'pleat' : 'valley' },
+        { p1: [xFoldR, effYTop], p2: [xFoldR, yBot], fold: isPleat ? 'pleat' : 'valley' },
+        { p1: [-xFoldR, effYTop], p2: [-xFoldR, yBot], fold: isPleat ? 'pleat' : 'valley' },
       ];
 
   // Record corresponding crease lines onto the unfolded sheet via exact face mapping
@@ -1053,7 +1075,7 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
     }
   } else {
     for (const xSide of [xFoldR, -xFoldR]) {
-      const segs = clipLineToFaces(beforeState.faces, [xSide, yTop], [xSide, yBot], (f) => f.group !== 'dorsal_fin' && f.group !== 'keel');
+      const segs = clipLineToFaces(beforeState.faces, [xSide, effYTop], [xSide, yBot], (f) => f.group !== 'dorsal_fin' && f.group !== 'keel');
       for (const [a, b] of segs) {
         for (const f of beforeState.faces) {
           if (f.group === 'dorsal_fin' || f.group === 'keel') continue;
@@ -1100,16 +1122,16 @@ function opWingletOrPleatStep(state, steps, { xFoldR, yTop, yBot, heightMm, cant
     const stripW = pleatStyle === 'payload_box' ? 2.6 : Math.max(3.6, Math.abs(cantDx) + 2.8);
     const subKind = pleatStyle === 'payload_box' ? 'payload_box' : 'z_pleat';
     nextFaces.push({
-      pts: [[xFoldR, yTop], [xFoldR + cantDx - stripW * 0.5, yTop + 6], [xFoldR + cantDx - stripW * 0.5, yBot], [xFoldR, yBot]],
-      sheetPts: [[xFoldR, yTop], [xFoldR + 2.6, yTop + 6], [xFoldR + 2.6, yBot], [xFoldR, yBot]],
+      pts: [[xFoldR, effYTop], [xFoldR + cantDx - stripW * 0.5, effYTop + 6], [xFoldR + cantDx - stripW * 0.5, yBot], [xFoldR, yBot]],
+      sheetPts: [[xFoldR, effYTop], [xFoldR + 2.6, effYTop + 6], [xFoldR + 2.6, yBot], [xFoldR, yBot]],
       side: 'back',
       z: 65,
       group: 'winglet',
       subKind,
     });
     nextFaces.push({
-      pts: [[-xFoldR, yTop], [-xFoldR - cantDx + stripW * 0.5, yTop + 6], [-xFoldR - cantDx + stripW * 0.5, yBot], [-xFoldR, yBot]],
-      sheetPts: [[-xFoldR, yTop], [-xFoldR - 2.6, yTop + 6], [-xFoldR - 2.6, yBot], [-xFoldR, yBot]],
+      pts: [[-xFoldR, effYTop], [-xFoldR - cantDx + stripW * 0.5, effYTop + 6], [-xFoldR - cantDx + stripW * 0.5, yBot], [-xFoldR, yBot]],
+      sheetPts: [[-xFoldR, effYTop], [-xFoldR - 2.6, effYTop + 6], [-xFoldR - 2.6, yBot], [-xFoldR, yBot]],
       side: 'back',
       z: 65,
       group: 'winglet',
@@ -1354,12 +1376,19 @@ function opTrimReflex(state, steps, { elevDeg, camberPct, noseTipDroop = false }
 
   const dirWord = isUp ? 'up slightly' : 'down slightly';
   const droopNote = noseTipDroop ? ' Gently bend the nose tip down 5°.' : '';
+  const hasCam = Math.abs(camberPct) >= 0.05;
+  const hasElev = Math.abs(elevDeg) >= 0.05;
+  const trimInstruction = hasCam && hasElev
+    ? `Gently arc both wings (${camberPct.toFixed(1)}% curve) and bend the ${isUp ? 'green' : 'red'} back edges on After ${dirWord} by ${Math.abs(elevDeg).toFixed(1)}°.${droopNote}`
+    : !hasCam && hasElev
+    ? `Keep the wings flat and bend the ${isUp ? 'green' : 'red'} back edges on After ${dirWord} by ${Math.abs(elevDeg).toFixed(1)}°.${droopNote}`
+    : `Gently arc both wings (${camberPct.toFixed(1)}% curve) and keep the back edges straight.${droopNote}`;
   steps.push({
     step,
     kind: 'trim',
     action: 'trim',
     title: 'Curve Wings & Trim Back Edges',
-    instruction: `Gently arc both wings (${camberPct.toFixed(1)}% curve) and bend the ${isUp ? 'green' : 'red'} back edges on After ${dirWord} by ${Math.abs(elevDeg).toFixed(1)}°.${droopNote}`,
+    instruction: trimInstruction,
     landmark: `${isUp ? '+' : ''}${elevDeg.toFixed(1)}° TE · ${camberPct.toFixed(1)}% curve`,
     fold: 'trim',
     tools: [],
@@ -1754,7 +1783,9 @@ function buildNakamuraOrFloater(state, steps, p, ctx, isFloater) {
     wingsAlreadyFoldedDown: true,
   }, {
     title: 'Open Wings',
-    instruction: `Open both wings up to match the Front Profile below (${Math.round(ctx.halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
+    instruction: p.winglet_height_mm > 2
+      ? `Open both wings up to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}) before folding the wingtips up.`
+      : `Open both wings up to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
     landmark: `${p.dihedral_deg.toFixed(1)}° tilt`,
   });
 
@@ -1820,6 +1851,18 @@ function buildDart(state, steps, p, ctx) {
     ],
   });
 
+  const maxYAftDart = Math.max(...state.faces.flatMap((f) => f.pts.map((pt) => pt[1])));
+  if (maxYAftDart > H + 4.0) {
+    opSingleFold(state, steps, [-hw, H], [hw, H], 1, {
+      kind: 'tuck_te',
+      fold: 'valley',
+      title: 'Tuck Back Tips Flush',
+      instruction: 'Fold the small tips sticking past the bottom edge straight up along the blue dashed line so the tail sits flush.',
+      landmark: 'flush TE',
+      arrows: [{ kind: 'valley', from: [0, Math.max(maxYAftDart, H + 6)], ctrl: [20, H - 14], to: [0, Math.min(H - 46, 2 * H - maxYAftDart)] }],
+    });
+  }
+
   if (p.nose_lock_layers >= 1) {
     const yLock = clamp(H * (0.10 + 0.038 * Math.round(p.nose_lock_layers)), 26, 74);
     opSingleFold(state, steps, [-48, yLock], [48, yLock], -1, {
@@ -1850,7 +1893,9 @@ function buildDart(state, steps, p, ctx) {
     wingsAlreadyFoldedDown: true,
   }, {
     title: 'Open Dart Wings',
-    instruction: `Open both wings to match the Front Profile below (${Math.round(ctx.halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
+    instruction: p.winglet_height_mm > 2
+      ? `Open both wings to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}) before folding the wingtips up.`
+      : `Open both wings to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
     landmark: `${p.dihedral_deg.toFixed(1)}° tilt`,
   });
 
@@ -1957,7 +2002,9 @@ function buildSuzanneGlider(state, steps, p, ctx) {
     wingsAlreadyFoldedDown: true,
   }, {
     title: 'Open Glider Wings',
-    instruction: `Open both wings to match the Front Profile below (${Math.round(ctx.halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
+    instruction: p.winglet_height_mm > 2
+      ? `Open both wings to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}) before folding the wingtips up.`
+      : `Open both wings to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}).`,
     landmark: `${p.dihedral_deg.toFixed(1)}° tilt`,
   });
 
@@ -2098,8 +2145,10 @@ function buildCanardOrTyphoon(state, steps, p, ctx, isTyphoon) {
     dorsalFinMm: isTyphoon ? 32 : 0,
   }, {
     title: isTyphoon ? 'Open Wings & Tail' : 'Open Canard Glider',
-    instruction: `Open both wings out to match the Front Profile below (${Math.round(ctx.halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)})${isTyphoon ? ' with the tail fin upright' : ''}.`,
-    landmark: `${Math.round(ctx.halfSpanMm * 2)} mm span`,
+    instruction: p.winglet_height_mm > 2
+      ? `Open both wings out to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)})${isTyphoon ? ' with the tail fin upright' : ''} before folding the wingtips up.`
+      : `Open both wings out to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)})${isTyphoon ? ' with the tail fin upright' : ''}.`,
+    landmark: `{span} mm span`,
   });
 
   if (p.winglet_height_mm > 2) {
@@ -2215,18 +2264,24 @@ function buildShuttle(state, steps, p, ctx) {
     landmark: `${Math.round(p.keel_depth_mm)} mm keel`,
   });
 
+  const spareHalfW = hw - Math.max(2, p.keel_depth_mm) - ctx.halfSpanMm - (p.winglet_height_mm > 2 ? p.winglet_height_mm : 0);
+  const boxH = clamp(spareHalfW * 0.5, 0, 12);
+  const shuttleNextNote = boxH >= 4
+    ? ' before raising the payload box'
+    : p.winglet_height_mm > 2
+      ? ' before folding the wingtips up'
+      : '';
+
   opOpenWings(state, steps, Math.max(2, p.keel_depth_mm), {
     dihedDeg: p.dihedral_deg,
     wingsAlreadyFoldedDown: true,
     dorsalFinMm: 36,
   }, {
     title: 'Open Shuttle Wings',
-    instruction: `Open both wings out to match the Front Profile below (${Math.round(ctx.halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}) with the tail fin upright.`,
-    landmark: `${Math.round(ctx.halfSpanMm * 2)} mm span`,
+    instruction: `Open both wings out to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}) with the tail fin upright${shuttleNextNote}.`,
+    landmark: `{span} mm span`,
   });
 
-  const spareHalfW = hw - Math.max(2, p.keel_depth_mm) - ctx.halfSpanMm - (p.winglet_height_mm > 2 ? p.winglet_height_mm : 0);
-  const boxH = clamp(spareHalfW * 0.5, 0, 12);
   if (boxH >= 4) {
     opWingletOrPleatStep(state, steps, {
       xFoldR: clamp(ctx.halfSpanMm * 0.22, 11, 16),
@@ -2371,8 +2426,10 @@ function buildConcorde(state, steps, p, ctx) {
     dorsalFinMm: 28,
   }, {
     title: 'Open Concorde Wings',
-    instruction: `Open both wings to match the Front Profile below (${Math.round(ctx.halfSpanMm * 2)} mm span, ${tiltPhrase(p.dihedral_deg)}) with the tail fin upright.`,
-    landmark: `${Math.round(ctx.halfSpanMm * 2)} mm span`,
+    instruction: p.winglet_height_mm > 2
+      ? `Open both wings to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}) with the tail fin upright before folding the wingtips up.`
+      : `Open both wings to match the Front Profile below ({span} mm span, ${tiltPhrase(p.dihedral_deg)}) with the tail fin upright.`,
+    landmark: `{span} mm span`,
   });
 
   if (p.winglet_height_mm > 2) {
@@ -2570,7 +2627,7 @@ function buildF117(state, steps, p, ctx) {
   const xA = keelMm + halfSpanMm * 0.24;
   const xB = keelMm + halfSpanMm * 0.62;
   const xC = keelMm + halfSpanMm;
-  const yTe0 = clamp(ctx.lengthMm + 13, 192, H - 6);
+  const yTe0 = clamp(ctx.lengthMm, 192, H - 6);
   const yTeA = clamp(yTe0 - 44 * saw, 145, yTe0 - 12);
   const yTeB = yTe0 - 4;
   const yTeC = clamp(yTe0 - 16 * saw, 155, yTe0 - 6);
@@ -2582,17 +2639,20 @@ function buildF117(state, steps, p, ctx) {
   const mapW = (x, y) => [2 * keelMm - x, y];
   const yH0 = yTe0 + (yTeA - yTe0) * (keelMm / Math.max(1, xA));
   const keepVTailTab = p.winglet_height_mm > 2 && yH0 - yTeA > 6;
+  const isWing = (f) => f.group === 'wing';
+  const isKeel = (f) => f.group !== 'wing';
   const keptRegions = [
-    { group: 'wing', poly: [mapW(0, 0), mapW(xA, yLeA), mapW(xA, yTeA), mapW(0, yTe0)] },
-    { group: 'wing', poly: [mapW(xA, yLeA), mapW(xB, yLeB), mapW(xB, yTeB), mapW(xA, yTeA)] },
-    { group: 'wing', poly: [mapW(xB, yLeB), mapW(xC, yLeC), mapW(xC, yTeC), mapW(xB, yTeB)] },
+    { group: 'body', matchGroup: isKeel, poly: [[0, -1], [keelMm, -1], [keelMm, yH0], [0, yTe0]] },
+    { group: 'wing', matchGroup: isWing, poly: [mapW(keelMm, -1), mapW(xA, -1), mapW(xA, yTeA), mapW(keelMm, yH0)] },
+    { group: 'wing', matchGroup: isWing, poly: [mapW(xA, -1), mapW(xB, -1), mapW(xB, yTeB), mapW(xA, yTeA)] },
+    { group: 'wing', matchGroup: isWing, poly: [mapW(xB, -1), mapW(xC, -1), mapW(xC, yTeC), mapW(xB, yTeB)] },
   ];
   let cutPoly = [mapW(0, yTe0), mapW(xA, yTeA), mapW(xB, yTeB), mapW(xC, yTeC), mapW(xC, yLeC)];
   if (keepVTailTab) {
     const tTab = clamp(p.winglet_height_mm / Math.max(12, xB - xA), 0.28, 0.72);
     const xOut = xA + tTab * (xB - xA);
     const yOut = yTeA + tTab * (yTeB - yTeA);
-    keptRegions.push({ group: 'vtail_tab', poly: [mapW(keelMm, yH0), mapW(xA, yTeA), mapW(xOut, yOut)] });
+    keptRegions.push({ group: 'vtail_tab', matchGroup: isWing, poly: [mapW(keelMm, yH0), mapW(xA, yTeA), mapW(xOut, yOut)] });
     cutPoly = [mapW(0, yTe0), mapW(keelMm, yH0), mapW(xOut, yOut), mapW(xB, yTeB), mapW(xC, yTeC), mapW(xC, yLeC)];
   }
   opCutHalfRegions(state, steps, keptRegions, [cutPoly], {
@@ -2620,11 +2680,11 @@ function buildF117(state, steps, p, ctx) {
     xShoulderR: (xA - keelMm) * cosD,
     yShoulder: yTeA,
     ySpineEnd: yTe0,
-    heightMm: 16,
+    heightMm: 17,
     style: 'pyramid',
     title: 'Raise 3D Pyramid Body',
-    instruction: 'Lift the red centerline up and press the two blue dashed lines down to raise a ~16 mm pointed top ridge (check Front Profile below).',
-    landmark: '~16 mm pyramid ridge',
+    instruction: 'Lift the red centerline up and press the two blue dashed lines down to raise a ~17 mm pointed top ridge (check Front Profile below).',
+    landmark: '~17 mm pyramid ridge',
   });
 
   if (keepVTailTab) {

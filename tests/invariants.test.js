@@ -252,6 +252,56 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
         const fp = finalStep.afterState.frontProfile;
         assert.ok(fp && fp.dorsalRidge && fp.dorsalRidge.heightMm >= 5, `${preset.id} (${sheet.id}) must produce >=5 mm dorsalRidge`);
       }
+      // Ensure no pleat or payload_box face pokes ahead of the folded wing leading edge at its x coordinate
+      const wingFaces = finalStep.afterState.faces.filter((f) => f.group === 'wing' || f.group === 'body');
+      for (const pf of finalStep.afterState.faces.filter((f) => f.subKind === 'payload_box' || f.subKind === 'z_pleat')) {
+        for (const [px, py] of pf.pts) {
+          if (px < 0) continue;
+          let wingMinY = Infinity;
+          for (const wf of wingFaces) {
+            for (let i = 0; i < wf.pts.length; i++) {
+              const a = wf.pts[i];
+              const b = wf.pts[(i + 1) % wf.pts.length];
+              if ((a[0] <= px && b[0] >= px) || (b[0] <= px && a[0] >= px)) {
+                const dx = b[0] - a[0];
+                const t = Math.abs(dx) > 1e-5 ? (px - a[0]) / dx : 0;
+                const wy = a[1] + t * (b[1] - a[1]);
+                if (wy < wingMinY) wingMinY = wy;
+              }
+            }
+          }
+          if (Number.isFinite(wingMinY)) {
+            assert.ok(py >= wingMinY - 1.0, `${preset.id} (${sheet.id}) ${pf.subKind} pt (${px.toFixed(1)}, ${py.toFixed(1)}) pokes ${(wingMinY - py).toFixed(1)} mm ahead of wing LE (${wingMinY.toFixed(1)})`);
+          }
+        }
+      }
+      // Ensure F-117 origami leading edge stays monotonic near x = 0 (zero nose V-notch)
+      if (preset.id === 'f117_nighthawk') {
+        const leYs = [];
+        for (let x = 0; x <= 16; x += 2) {
+          let my = Infinity;
+          for (const wf of finalStep.afterState.faces) {
+            if (wf.group === 'keel' || wf.group === 'dorsal_fin') continue;
+            for (let i = 0; i < wf.pts.length; i++) {
+              const a = wf.pts[i];
+              const b = wf.pts[(i + 1) % wf.pts.length];
+              if ((a[0] <= x && b[0] >= x) || (b[0] <= x && a[0] >= x)) {
+                const dx = b[0] - a[0];
+                const t = Math.abs(dx) > 1e-5 ? (x - a[0]) / dx : 0;
+                const wy = a[1] + t * (b[1] - a[1]);
+                if (wy < my) my = wy;
+              }
+            }
+          }
+          leYs.push(my);
+        }
+        for (let i = 1; i < leYs.length; i++) {
+          assert.ok(leYs[i] >= leYs[i - 1] - 0.5, `f117_nighthawk (${sheet.id}) origami nose LE dipped backward (V-notch): ${leYs.map((v) => v.toFixed(1)).join(', ')}`);
+        }
+      }
+      for (const st of rep.steps) {
+        assert.equal(st.instruction.includes('(0.0% curve)'), false, `${preset.id} (${sheet.id}) step ${st.step} should not tell user to curve 0.0%`);
+      }
       const finalSvg = renderOrigamiStepDiagram(finalStep, 'after', { ...MOCK_PALETTE, muted: '#64748b', flowAccent: '#0284c7' });
       assert.equal(finalSvg.includes('FRONT PROFILE'), true, `${preset.id} (${sheet.id}) final SVG must render FRONT PROFILE`);
       assert.equal(finalSvg.includes('NaN'), false, `${preset.id} (${sheet.id}) final SVG contains NaN`);
@@ -377,9 +427,62 @@ test('3D airframes are watertight across all 14 presets with zero slits, zero fl
       else spec.sandbox.dihedral_deg += addDihed;
       const ir = compileAirframe(spec, 7.0, 7.0);
 
-      if (ir.geom.keelH < 0.001) {
-        const minY = Math.min(...ir.quads.filter((q) => q.role === 'wing' && q.side === 1).map((q) => Math.min(Math.abs(q.le_in[1]), Math.abs(q.te_in[1]))));
-        assert.ok(minY <= 0.0005, `${preset.id} (+${addDihed}°): centerline slit ${(minY * 1000).toFixed(2)} mm`);
+      const minY = Math.min(...ir.quads.filter((q) => q.role === 'wing' && q.side === 1).map((q) => Math.min(Math.abs(q.le_in[1]), Math.abs(q.te_in[1]))));
+      assert.ok(minY <= 0.0005, `${preset.id} (+${addDihed}°): centerline slit ${(minY * 1000).toFixed(2)} mm`);
+
+      // Single forward nose peak across y in [-12 mm, +12 mm] (zero tridents, forks, or detached roots)
+      if (addDihed === 0) {
+        const mesh = buildVolumetricAircraftBuffers(ir, 0);
+        const [cgx, , cgz] = ir.mass.cg;
+        const verts = [];
+        for (let i = 0; i < mesh.tris.length; i += 10) {
+          verts.push([cgx - mesh.tris[i], mesh.tris[i + 2], mesh.tris[i + 1] + cgz]);
+        }
+        const bins = [];
+        for (let yMm = -12; yMm <= 12; yMm += 1) {
+          const y0 = yMm / 1000;
+          let bx = Infinity;
+          for (let i = 0; i < verts.length; i += 3) {
+            const tri = [verts[i], verts[i + 1], verts[i + 2]];
+            const ys = [tri[0][1], tri[1][1], tri[2][1]];
+            if (Math.min(...ys) > y0 || Math.max(...ys) < y0) continue;
+            for (let e = 0; e < 3; e++) {
+              const a = tri[e];
+              const b = tri[(e + 1) % 3];
+              if ((a[1] <= y0 && b[1] >= y0) || (b[1] <= y0 && a[1] >= y0)) {
+                const dy = b[1] - a[1];
+                const t = Math.abs(dy) > 1e-7 ? (y0 - a[1]) / dy : 0.5;
+                const x = a[0] + t * (b[0] - a[0]);
+                if (x < bx) bx = x;
+              }
+            }
+          }
+          bins.push([yMm, Number.isFinite(bx) ? bx * 1000 : null]);
+        }
+        const peaks = [];
+        for (let i = 1; i < bins.length - 1; i++) {
+          const a = bins[i - 1][1];
+          const b = bins[i][1];
+          const c = bins[i + 1][1];
+          if (b !== null && (a === null || b < a - 0.3) && (c === null || b < c - 0.3)) {
+            peaks.push(`y=${bins[i][0]}mm:x=${b.toFixed(1)}mm`);
+          }
+        }
+        assert.equal(peaks.length, 1, `${preset.id}: expected 1 forward nose peak across y=[-12,12] mm, got ${peaks.length} [${peaks.join(', ')}]`);
+
+        // Unimodal dorsal centerline crest (at most 1 local maximum along x)
+        const crestSegs = ir.quads
+          .filter((q) => q.role === 'nose_fold' && q.side === 1 && Math.abs(q.le_in[1]) < 1e-4 && Math.abs(q.te_in[1]) < 1e-4)
+          .sort((a, b) => a.le_in[0] - b.le_in[0]);
+        if (crestSegs.length > 0) {
+          const pts = [[crestSegs[0].le_in[0], crestSegs[0].le_in[2]]];
+          for (const q of crestSegs) pts.push([q.te_in[0], q.te_in[2]]);
+          let maxCount = 0;
+          for (let i = 1; i < pts.length - 1; i++) {
+            if (pts[i][1] > pts[i - 1][1] + 0.0005 && pts[i][1] > pts[i + 1][1] + 0.0005) maxCount++;
+          }
+          assert.ok(maxCount <= 1, `${preset.id}: dorsal centerline crest has ${maxCount} local maxima`);
+        }
       }
 
       for (const q of ir.quads) {
@@ -841,9 +944,10 @@ test('repository copy, origami instructions, defaults, and force opacity stay cl
     assert.ok(Number(m[1]) <= 0.5, `${name} alpha ${m[1]} should be <= 0.5`);
   }
 
-  // Cache-busting version must be uniform (zero stale 20261229-04 or 20261229-05)
+  // Cache-busting version must be uniform (zero stale 20261229-04, -05, or -06)
   for (const [fp, content] of codeTexts) {
     assert.equal(content.includes('?v=20261229-04'), false, `${fp} has stale cache-bust query 20261229-04`);
     assert.equal(content.includes('?v=20261229-05'), false, `${fp} has stale cache-bust query 20261229-05`);
+    assert.equal(content.includes('?v=20261229-06'), false, `${fp} has stale cache-bust query 20261229-06`);
   }
 });

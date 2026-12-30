@@ -175,7 +175,7 @@ export const PRESETS = Object.freeze([
     mode: 'origami',
     fbw: null,
     tagline: 'Wide low-loading floater. Raise airspeed to see 60 gsm wing flex and stress isolines.',
-    origami: { family: 'floater', nose_fold_ratio: 0.28, nose_lock_layers: 3, wing_span_ratio: 0.71, sweep_deg: 38, keel_depth_mm: 18, dihedral_deg: 10.5, winglet_height_mm: 12, winglet_cant_deg: 0, elevator_deg: 8.8, camber_pct: 2.6, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
+    origami: { family: 'floater', nose_fold_ratio: 0.28, nose_lock_layers: 3, wing_span_ratio: 0.69, sweep_deg: 38, keel_depth_mm: 18, dihedral_deg: 10.5, winglet_height_mm: 14, winglet_cant_deg: 0, elevator_deg: 8.8, camber_pct: 2.6, canard_ratio: 0, trailing_sawtooth: 0, landmark_snap: true },
   },
   {
     id: 'canard_wing',

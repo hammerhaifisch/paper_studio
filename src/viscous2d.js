@@ -10,8 +10,8 @@
  *   - Profile drag: Squire-Young wake closure at the trailing edge
  */
 
-import { clamp } from './math.js?v=20261229-06';
-import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-06';
+import { clamp } from './math.js?v=20261229-07';
+import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-07';
 
 /** Cebeci-Bradshaw piecewise correlation for Thwaites laminar shape factor H(lambda). */
 function thwaitesH(lam) {
@@ -260,7 +260,7 @@ function marchSurfaceBL(path, reynolds) {
         // Monotonic Re-scaled recovery criterion across all reTheta so burst stays active at stall
         const reFactor = clamp((re - 15000) / 85000, 0, 1);
         const dropLim = 0.52 + 0.06 * reFactor;
-        if (uChord < 0.45 && (s + lsbLen > totalS * 0.96 || gasterPBar < -0.22 || velDropRatio > dropLim)) {
+        if (uChord < 0.25 && (s + lsbLen > totalS * 0.96 || gasterPBar < -0.22 || velDropRatio > dropLim)) {
           bubbleBurst = true;
           separated = true;
           regime = 'separated';
@@ -290,7 +290,7 @@ function marchSurfaceBL(path, reynolds) {
         H = clamp(1.58 + 1.15 * dropFrac, 1.58, 2.25);
         h1 = headH1(H);
       } else if (sFrac > 0.96) {
-        if (xTrans < 0.45) bubbleBurst = true;
+        if (xTrans < 0.25) bubbleBurst = true;
         separated = true;
         regime = 'separated';
         xSep = xTrans;
