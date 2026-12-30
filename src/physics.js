@@ -4,9 +4,9 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-04';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-04';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-04';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-05';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-05';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-05';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
@@ -614,7 +614,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     oswaldE = vlm.oswaldE;
     rootArmFrac = vlm.rootArmFrac;
     // Enforce destabilizing tailless penalty when zero vertical surfaces exist
-    if (vertArea < 0.0005 && cnBeta > -0.004) cnBeta = -0.012;
+    if (vertArea < 1e-5 && cnBeta > -0.004) cnBeta = -0.012;
   } else {
     // Fast Analytical Preview (used during active slider/sculpt dragging for 60 fps responsiveness)
     npX = npNum / refArea + 0.015 * mac * Math.sin(Math.max(0, sweepDeg) * DEG) - 0.018 * mac * sawVal;
@@ -634,7 +634,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
 
     const tailLever = Math.max(0.25 * length, length * 0.72 - cg[0]);
     cnBeta = (vertArea / refArea) * (tailLever / wingSpan) * 0.62;
-    if (vertArea < 0.0005) cnBeta -= 0.018;
+    if (vertArea < 1e-5) cnBeta -= 0.018;
     clBeta = -(0.0068 * dihedDeg + 0.00045 * Math.max(0, sweepDeg));
     cyBeta = -(0.12 + 1.45 * (vertArea / refArea));
     cmQ = clamp(-1.8 - 4.5 * (tailArea / refArea), -15, -0.9);
@@ -943,10 +943,16 @@ function computeRegimeBounds({
       liftE += 14;
       dragE += 18;
       drivers.push(`Brittle ${ir.mat.name} cracked at root crease; fractured aerodynamics are nonlinear.`);
-    } else if (ir.tunnel.failureMode === 'buckled' || ir.tunnel.failureMode === 'bending') {
+    } else if (ir.tunnel.failureMode === 'buckled') {
       liftE += 6.5;
       dragE += 8.5;
-      drivers.push(`Aeroelastic flex (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm) alters effective dihedral and camber under load.`);
+      drivers.push(`Crease buckling (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm flex) disrupts wing geometry and aerodynamic load.`);
+    } else if (ir.tunnel.failureMode === 'bending') {
+      const flexFrac = clamp(Math.abs(ir.tunnel.tipFlexM) / Math.max(0.08, ir.mass.wingSpan), 0.04, 0.16);
+      const scale = clamp(flexFrac / 0.14, 0.35, 1.0);
+      liftE += 5.0 * scale;
+      dragE += 6.5 * scale;
+      drivers.push(`Elastic wing flex (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm) shifts effective dihedral and camber under load.`);
     }
 
     const rangeE = Math.min(45, 0.50 * liftE + 0.55 * dragE);

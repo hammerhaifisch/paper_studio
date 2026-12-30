@@ -6,10 +6,11 @@
  * Shared directly by the background Web Worker (`solver.worker.js`) and Node unit tests.
  */
 
-import { DEG, NU } from './config.js?v=20261229-04';
-import { compileAirframe, evaluateAll } from './physics.js?v=20261229-04';
-import { solveVlm3D } from './vlm3d.js?v=20261229-04';
-import { solveViscousSection } from './viscous2d.js?v=20261229-04';
+import { clamp } from './math.js?v=20261229-05';
+import { DEG, NU } from './config.js?v=20261229-05';
+import { compileAirframe, evaluateAll } from './physics.js?v=20261229-05';
+import { solveVlm3D } from './vlm3d.js?v=20261229-05';
+import { solveViscousSection } from './viscous2d.js?v=20261229-05';
 
 /**
  * Execute the complete Tier-1 aerodynamics and 6-chamber flight bench evaluation.
@@ -24,10 +25,14 @@ export function evaluateTier1(spec, wtSpeed, wtAlphaDeg) {
   // 2. Solve 3D Biot-Savart VLM on the compiled 3D quads (6 canonical flow states + Trefftz drag)
   const vlm = solveVlm3D(baseIr);
 
-  // 3. Solve 2D Integral Boundary Layer (Thwaites + Michel + LSB + Head/Squire-Young) at local Re
+  // 3. Solve 2D Integral Boundary Layer at the 3D finite-wing effective angle of attack (subtracting induced downwash)
+  const alphaGeomRad = wtAlphaDeg * DEG;
+  const cl3d = vlm.cl0 + vlm.clAlpha * alphaGeomRad;
+  const alphaIndRad = cl3d / (Math.PI * Math.max(0.6, baseIr.mass.ar * vlm.oswaldE));
+  const alphaEffRad = clamp(alphaGeomRad - alphaIndRad, -24 * DEG, 24 * DEG);
   const reWt = Math.max(1.2e4, (wtSpeed * baseIr.mass.mac) / NU);
   const viscous = solveViscousSection({
-    alphaRad: wtAlphaDeg * DEG,
+    alphaRad: alphaEffRad,
     camber: baseIr.geom.wingCam,
     elevRad: baseIr.geom.elevDeg * DEG,
     isSandbox: spec.mode === 'sandbox',

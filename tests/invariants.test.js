@@ -470,12 +470,26 @@ test('2D Integral Boundary Layer solver matches low-Re flat-plate scaling and de
   // Realistic Pelletier-Mueller / Blasius flat-plate range at Re = 50k
   assert.ok(cd50k > 0.011 && cd50k < 0.025, `Cd0 at Re=50k out of physical range: ${cd50k}`);
 
-  // Viscous drag grows with angle of attack and detects laminar separation bubble
-  const a0 = plate(0, 50000);
+  // Strict monotonic viscous drag growth across attached and stalled angles at Re = 50k
+  const alphas = [0, 3, 6, 8, 10, 14, 18, 22];
+  let prevCd = 0;
+  for (const aDeg of alphas) {
+    const res = plate(aDeg, 50000);
+    assert.ok(
+      res.cdProfileAtAlpha > prevCd,
+      `Viscous profile drag should grow strictly with alpha: a=${aDeg}° cd=${res.cdProfileAtAlpha} <= prev=${prevCd}`,
+    );
+    prevCd = res.cdProfileAtAlpha;
+  }
+
   const a6 = plate(6, 50000);
-  const a12 = plate(12, 50000);
-  assert.ok(a0.cdProfileAtAlpha < a6.cdProfileAtAlpha && a6.cdProfileAtAlpha < a12.cdProfileAtAlpha, 'Viscous profile drag should increase monotonically with alpha');
+  const a14 = plate(14, 50000);
+  const a18 = plate(18, 50000);
   assert.equal(a6.hasLSB, true, 'Thin plate at Re=50k, alpha=6 deg should detect an LSB');
+  assert.equal(a6.bubbleBurst, false, 'Thin plate at Re=50k, alpha=6 deg should not burst');
+  assert.equal(a14.bubbleBurst, true, 'Thin plate at Re=50k, alpha=14 deg should remain burst');
+  assert.equal(a18.bubbleBurst, true, 'Thin plate at Re=50k, alpha=18 deg should remain burst');
+  assert.ok(a14.xSepUpper < 0.1 && a18.xSepUpper < 0.1, `Expected LE burst separation xSep < 0.1, got ${a14.xSepUpper}, ${a18.xSepUpper}`);
 });
 
 test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable, and reports honest view-aware bounds', () => {
@@ -483,7 +497,8 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
 
   for (const preset of PRESETS) {
     const spec = specFromPreset(preset);
-    const res = evaluateTier1(spec, 6.5, 7.0);
+    const fast = evaluateAll(spec, 7.0, 7.0);
+    const res = evaluateTier1(spec, 7.0, 7.0);
 
     // Must survive Structured Clone (Web Worker postMessage contract)
     const cloned = structuredClone(res);
@@ -491,6 +506,12 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
     assert.ok(cloned.ir.derivs.vlmPanels >= 40, `${preset.id}: expected full 3D VLM lattice`);
     assert.ok(Number.isFinite(cloned.overall), `${preset.id}: overall must be finite`);
     assert.ok(cloned.boundsByView.studio && cloned.boundsByView.matrix, `${preset.id}: expected studio & matrix bounds`);
+
+    // Tier-1 must tighten Wind Tunnel bounds relative to Fast Preview at operating trim across every preset
+    assert.ok(
+      cloned.boundsByView.studio.rangeE < fast.boundsByView.studio.rangeE,
+      `${preset.id}: Tier-1 WT bounds (${cloned.boundsByView.studio.rangeE}%) should tighten vs Fast Preview (${fast.boundsByView.studio.rangeE}%)`,
+    );
 
     // Authentic FBW instability preserved under 3D VLM
     assert.equal(
@@ -500,21 +521,26 @@ test('Tier-1 background pipeline runs across all 14 presets, is Worker-cloneable
     );
   }
 
-  // Tier-1 attached Wind Tunnel bounds must tighten relative to Fast Preview, and honestly widen at deep stall
+  // Tier-1 deep stall (24 deg) must still widen bounds honestly relative to attached flow
   const nakSpec = specFromPreset(getPreset('nakamura_lock'));
-  const fastRes = evaluateAll(nakSpec, 7.0, 7.0);
   const tier1Attached = evaluateTier1(nakSpec, 7.0, 7.0);
   const tier1Stall = evaluateTier1(nakSpec, 7.0, 24.0);
-
-  assert.ok(
-    tier1Attached.boundsByView.studio.rangeE < fastRes.boundsByView.studio.rangeE,
-    `Tier-1 attached bounds (${tier1Attached.boundsByView.studio.rangeE}%) should tighten vs Fast Preview (${fastRes.boundsByView.studio.rangeE}%)`,
-  );
   assert.ok(
     tier1Stall.boundsByView.studio.rangeE > tier1Attached.boundsByView.studio.rangeE + 10,
     `Deep stall (24 deg) must widen bounds honestly (${tier1Stall.boundsByView.studio.rangeE}% vs ${tier1Attached.boundsByView.studio.rangeE}%)`,
   );
   assert.equal(tier1Stall.boundsByView.studio.tier, 'low');
+
+  // Stabilize B-2 coach fix must preserve positive VLM yaw stability on US Letter and tighten WT bounds
+  const b2Spec = specFromPreset(getPreset('b2_spirit'));
+  applyCoachFix(b2Spec, 'stabilize_b2');
+  const b2Fixed = evaluateTier1(b2Spec, 7.0, 7.0);
+  assert.equal(b2Fixed.eigen.yawS, true, `Stabilized B-2 should be yaw-stable (CnB=${b2Fixed.ir.derivs.cnBeta.toFixed(4)})`);
+  assert.equal(b2Fixed.eigen.fbwUnstable, false, 'Stabilized B-2 should no longer be FBW unstable');
+  assert.ok(
+    b2Fixed.boundsByView.studio.rangeE <= 9,
+    `Stabilized B-2 WT bounds should be <= 9%, got ${b2Fixed.boundsByView.studio.rangeE}%`,
+  );
 
   // Flight Coach serializable fix repairs cracked balsa design cleanly
   const crackedSpec = specFromPreset(getPreset('balsa_glider'));
@@ -683,8 +709,8 @@ test('repository copy, origami instructions, defaults, and force opacity stay cl
     assert.ok(Number(m[1]) <= 0.5, `${name} alpha ${m[1]} should be <= 0.5`);
   }
 
-  // Cache-busting version must be uniform (zero stale 20261229-03)
+  // Cache-busting version must be uniform (zero stale 20261229-04)
   for (const [fp, content] of codeTexts) {
-    assert.equal(content.includes('?v=20261229-03'), false, `${fp} has stale cache-bust query`);
+    assert.equal(content.includes('?v=20261229-04'), false, `${fp} has stale cache-bust query`);
   }
 });

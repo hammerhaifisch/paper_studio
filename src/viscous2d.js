@@ -10,8 +10,8 @@
  *   - Profile drag: Squire-Young wake closure at the trailing edge
  */
 
-import { clamp } from './math.js?v=20261229-04';
-import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-04';
+import { clamp } from './math.js?v=20261229-05';
+import { buildAirfoilPanels, solveHessSmith } from './panel2d.js?v=20261229-05';
 
 /** Cebeci-Bradshaw piecewise correlation for Thwaites laminar shape factor H(lambda). */
 function thwaitesH(lam) {
@@ -53,13 +53,59 @@ function invertHeadH1(h1Target) {
   return 0.5 * (lo + hi);
 }
 
+function smoothStep01(x) {
+  const t = clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Build a displacement-augmented airfoil contour for uncoupled potential-to-BL coupling.
+ * Uses a smooth NACA 4-digit thickness envelope so ultra-thin folded paper does not suffer
+ * an unphysical 1/sqrt(r_LE) inviscid knife-edge spike, while leaving the visual 2D Airfoil slice thin.
+ */
+function buildViscousProfile({ nHalf, camber, elevRad, isSandbox, layersAt, stepU }) {
+  const tc = isSandbox ? 0.090 : clamp(0.042 + (layersAt - 1) * 0.008, 0.042, 0.068);
+  const upperNormY = [];
+  const lowerNormY = [];
+
+  for (let i = 0; i <= nHalf; i++) {
+    const u = 0.5 * (1 - Math.cos((Math.PI * i) / nHalf));
+    const baseCam = 4.0 * camber * u * (1 - u);
+    const teBlend = smoothStep01((u - 0.72) / 0.10);
+    const yc = baseCam + (u > 0.72 ? teBlend * (u - 0.75) * Math.sin(elevRad) : 0);
+
+    if (i === 0 || i === nHalf) {
+      upperNormY.push(yc);
+      lowerNormY.push(yc);
+      continue;
+    }
+
+    const naca =
+      0.2969 * Math.sqrt(Math.max(1e-5, u)) -
+      0.1260 * u -
+      0.3516 * u * u +
+      0.2843 * u * u * u -
+      0.1015 * u * u * u * u;
+    const stepDrop = (!isSandbox && layersAt > 1.2)
+      ? (1 - 0.14 * smoothStep01((u - stepU + 0.05) / 0.16))
+      : 1.0;
+    const ht = Math.max(0.002, (tc / 0.20) * Math.max(0.004, naca) * stepDrop);
+    upperNormY.push(yc + ht);
+    lowerNormY.push(yc - ht);
+  }
+
+  return { upperNormY, lowerNormY };
+}
+
 /**
  * Extract upper and lower surface marching arrays starting at the solved leading-edge
  * stagnation point and proceeding downstream to the trailing edge.
  */
-function splitSurfacePaths(flow) {
+function splitSurfacePaths(flow, alphaRad) {
   const { panels, vt } = flow;
   const n = panels.length;
+  const cosA = Math.cos(alphaRad);
+  const sinA = Math.sin(alphaRad);
 
   // Locate stagnation crossing near the leading edge where vt transitions from <= 0 (lower) to >= 0 (upper)
   let stagIdx = Math.floor(n / 2);
@@ -87,11 +133,13 @@ function splitSurfacePaths(flow) {
         const prev = panels[indices[k - 1]];
         sAcc += 0.5 * (prev.len + p.len);
       }
+      const u = clamp((p.mx * cosA - p.my * sinA) + 0.5, 0, 1);
       pts.push({
         s: sAcc,
         ds: p.len,
         ue: Math.max(0.06, Math.abs(vt[idx])),
         x: p.mx,
+        u,
       });
     }
     return pts;
@@ -164,6 +212,7 @@ function marchSurfaceBL(path, reynolds) {
     const uPrev = i === 0 ? 0.5 * uCur : ue[i - 1];
     const dUeDs = (uCur - uPrev) / ds;
     const sFrac = clamp(s / Math.max(1e-4, totalS), 0, 1);
+    const uChord = path[i].u;
 
     if (regime === 'laminar') {
       // Trapezoidal integration of Ue^5 for Thwaites formula
@@ -184,23 +233,23 @@ function marchSurfaceBL(path, reynolds) {
       const michelCrit = 1.174 * (1 + 22400 / Math.max(100, reS)) * Math.pow(Math.max(100, reS), 0.46);
       if (reTheta > michelCrit && sFrac > 0.04) {
         regime = 'turbulent';
-        xTrans = sFrac;
+        xTrans = uChord;
         H = clamp(H - 0.95, 1.38, 1.65);
         h1 = headH1(H);
         continue;
       }
 
       // 2. Thwaites laminar separation (lambda <= -0.090) -> Laminar Separation Bubble (LSB)
-      if (lam <= -0.090 && sFrac > 0.02) {
+      if (lam <= -0.090 && sFrac > 0.02 && sFrac < 0.90) {
         hasLSB = true;
-        xTrans = sFrac;
+        xTrans = uChord;
         uSep = uCur;
 
-        // Horton shear-layer transition distance: Re_delta_s ~ 40,000
-        const lsbLen = clamp(40000 / Math.max(1000, re * uCur), 0.05, 0.55);
+        // O'Meara-Mueller / Horton shear-layer transition length
+        const lsbLen = clamp(32000 / Math.max(1000, re * uCur), 0.04, 0.55);
 
-        // Gaster bubble-burst parameter averaged over the bubble recovery distance (~0.18 c)
-        const sTarget = Math.min(totalS, s + Math.min(0.18, lsbLen));
+        // Gaster bubble-burst parameter averaged over the bubble recovery distance
+        const sTarget = Math.min(totalS, s + Math.min(0.20, lsbLen));
         let kLook = i;
         while (kLook + 1 < m && path[kLook].s < sTarget) kLook++;
         const spanLook = Math.max(0.03, path[kLook].s - s);
@@ -208,18 +257,20 @@ function marchSurfaceBL(path, reynolds) {
         const gasterPBar = theta * theta * re * avgDUeDs;
         const velDropRatio = (uCur - ue[kLook]) / Math.max(0.2, uCur);
 
-        // Burst occurs when a forward-chord bubble fails to reattach before TE, or severe LE suction-peak collapse at low Re_theta
-        if (sFrac < 0.45 && (s + lsbLen > totalS * 0.96 || (reTheta < 110 && (gasterPBar < -0.27 || velDropRatio > 0.48)))) {
+        // Monotonic Re-scaled recovery criterion across all reTheta so burst stays active at stall
+        const reFactor = clamp((re - 15000) / 85000, 0, 1);
+        const dropLim = 0.52 + 0.06 * reFactor;
+        if (uChord < 0.45 && (s + lsbLen > totalS * 0.96 || gasterPBar < -0.22 || velDropRatio > dropLim)) {
           bubbleBurst = true;
           separated = true;
           regime = 'separated';
-          xSep = sFrac;
+          xSep = uChord;
           H = 3.1;
         } else if (s + lsbLen > totalS * 0.96) {
-          // Aft trailing-edge laminar separation (e.g. TE reflex hinge pocket): mild wake thickening, not LE burst
+          // Aft trailing-edge laminar separation: mild wake thickening, not LE burst
           separated = true;
           regime = 'separated';
-          xSep = sFrac;
+          xSep = uChord;
           H = 2.75;
         } else {
           regime = 'lsb';
@@ -262,7 +313,7 @@ function marchSurfaceBL(path, reynolds) {
       if (H >= 2.55 && sFrac > 0.15) {
         separated = true;
         regime = 'separated';
-        xSep = sFrac;
+        xSep = uChord;
       }
     } else {
       // Post-separation wake region: wall shear vanishes, wake momentum grows with adverse loading
@@ -290,17 +341,22 @@ function marchSurfaceBL(path, reynolds) {
  * at a given angle of attack and chord Reynolds number.
  */
 function solveAtAlpha({ alphaRad, camber, elevRad, isSandbox, layersAt, stepU, reynolds }) {
-  const geom = buildAirfoilPanels({
-    nHalf: 24,
-    alphaRad,
+  const nHalf = 28;
+  const customProfile = buildViscousProfile({
+    nHalf,
     camber,
     elevRad,
     isSandbox,
     layersAt,
     stepU,
   });
+  const geom = buildAirfoilPanels({
+    nHalf,
+    alphaRad,
+    customProfile,
+  });
   const flow = solveHessSmith(geom);
-  const { upper, lower } = splitSurfacePaths(flow);
+  const { upper, lower } = splitSurfacePaths(flow, alphaRad);
   const up = marchSurfaceBL(upper, reynolds);
   const lo = marchSurfaceBL(lower, reynolds);
   const suction = alphaRad >= 0 ? up : lo;
