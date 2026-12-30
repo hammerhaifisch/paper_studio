@@ -1,12 +1,12 @@
 /**
  * 3D rendering engine (WebGL2 -> WebGL1 -> Canvas2D software painter fallback)
  * and procedural geometry builders for the volumetric folded aircraft, red structural
- * stress contour isolines, calm speed-mapped airflow, force arrows, and flight corridors.
+ * stress contour isolines, speed-mapped airflow, force arrows, and flight corridors.
  */
 
-import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-03';
-import { DEG } from './config.js?v=20261229-03';
-import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-03';
+import { add3, clamp, cross3, norm3, sc3, sub3, unit3 } from './math.js?v=20261229-04';
+import { DEG } from './config.js?v=20261229-04';
+import { evalSectionOffsetAndHalfThick, sampleWingSectionAtSpan, sliceAirframeAtSpan } from './physics.js?v=20261229-04';
 
 export class StudioWebGL {
   constructor(canvas) {
@@ -174,7 +174,7 @@ export class StudioWebGL {
 
 /**
  * Software 3D painter on Canvas2D used when WebGL is unavailable, context-lost,
- * or when rendering tall mobile Test Matrix stacks beyond GPU texture limits.
+ * or when rendering tall mobile Test Flight stacks beyond GPU texture limits.
  */
 export function drawScene2D(ctx, w, h, clearRgba, batches) {
   ctx.fillStyle = `rgb(${Math.round(clearRgba[0] * 255)},${Math.round(clearRgba[1] * 255)},${Math.round(clearRgba[2] * 255)})`;
@@ -464,7 +464,7 @@ function flowSpeedColor(vNorm, alpha) {
   return [0.36 - 0.20 * t, 0.50 + 0.36 * t, 0.74 + 0.20 * t, alpha];
 }
 
-/** Build the 3D wind-tunnel test section frame, calm speed-mapped airflow, force arrows, and active slice cut. */
+/** Build the 3D wind-tunnel test section frame, speed-mapped airflow, force arrows, and active slice cut. */
 export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, showFlow, showForces, showSlice, simTime }) {
   const tris = [];
   const lines = [];
@@ -492,10 +492,9 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     pushLine(lines, [xf, wz0, wy0], [xf, wz0, wy1], [0.46, 0.53, 0.64, 0.12]);
   }
 
-  // Calm, speed-mapped volumetric streamlines and wingtip vortices
+  // Speed-mapped volumetric streamlines and wingtip vortices
   if (showFlow) {
     const alphaR = clamp(wtAlphaDeg, -8, 26) * DEG;
-    const elevR = clamp(g.elevDeg, -14, 18) * DEG;
     const yFracs = [-1.03, -0.80, -0.50, -0.22, 0.0, 0.22, 0.50, 0.80, 1.03];
     const liftStrength = clamp(ir.tunnel.cl, -0.5, 1.8);
     const inducedSlope = clamp(liftStrength / (Math.PI * Math.max(0.8, ir.mass.ar * ir.derivs.oswaldE)), -0.15, 0.42);
@@ -619,10 +618,10 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
     const baseDragLen = clamp(ir.tunnel.dragN * fScale * 1.85, 0.014, 0.078);
     const wtLen = clamp(ir.tunnel.weightN * fScale, 0.042, 0.082);
 
-    const liftUpCol = [0.12, 0.78, 0.44, 0.88];
-    const liftDownCol = [0.92, 0.56, 0.14, 0.86];
-    const dragCol = [0.92, 0.56, 0.14, 0.84];
-    const wtCol = [0.88, 0.26, 0.24, 0.94];
+    const liftUpCol = [0.12, 0.78, 0.44, 0.44];
+    const liftDownCol = [0.92, 0.56, 0.14, 0.43];
+    const dragCol = [0.92, 0.56, 0.14, 0.42];
+    const wtCol = [0.88, 0.26, 0.24, 0.47];
 
     const spanFracs = [0.14, 0.32, 0.50, 0.68, 0.86];
     const chordFracs = [
@@ -738,7 +737,7 @@ export function buildWindTunnelOverlays(ir, { wtSpeed, wtAlphaDeg, slicePct, sho
   return { tris: new Float32Array(tris), lines: new Float32Array(lines), anchors };
 }
 
-/** Build the 3D ground corridor grid for each Test Matrix chamber. */
+/** Build the 3D ground corridor grid for each Test Flight chamber. */
 export function buildCorridorFloor(maxRange) {
   const lines = [];
   const col = [0.48, 0.56, 0.68, 0.28];

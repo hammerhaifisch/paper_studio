@@ -3,9 +3,10 @@
  * simulated step diagram adapter (Master Crease Map + exact Before/After states).
  */
 
-import { clamp } from './math.js?v=20261229-03';
-import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-03';
-import { renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-03';
+import { clamp } from './math.js?v=20261229-04';
+import { getMaterial, getSheet, ORIGAMI_LIMITS, PARAM_BOUNDS } from './config.js?v=20261229-04';
+import { FOLD_META, renderSimulatedStepSvg, simulateOrigamiBlueprint } from './origami_sim.js?v=20261229-04';
+export { FOLD_META };
 
 const LANDMARKS = Object.freeze([
   [0.25, '1/4 sheet'],
@@ -26,7 +27,7 @@ export function snapLandmark(val) {
 
 /**
  * Exact half-sheet width consumed by a single-sheet aircraft:
- * - SR-71 mid-wing Z-pleat consumes 2 * winglet_height_mm per side (zero scissors).
+ * - SR-71 mid-wing Z-pleat consumes 2 * winglet_height_mm per side.
  * - F-117 / F-22 inboard V-tails are cut/folded from inside the wing deck (0 extra tip width).
  * - All other families fold wingtip winglets from the outer wing edge (+winglet_height_mm).
  */
@@ -63,7 +64,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
         id: 'brittle_mat',
         title: `${mat.name} fractures on 180° origami folds`,
         math: `Min bend radius R = E·t/(2σ) exceeds sharp crease radius for ${mat.thickMm} mm brittle sheet.`,
-        fix: 'Switch material to crisp foldable 120 gsm Bristol paper.',
+        fix: 'Switch material to 120 gsm Bristol paper.',
       });
     }
     return {
@@ -114,10 +115,10 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
       id: 'brittle_mat',
       title: `${mat.name} cannot survive 180° origami creases`,
       math: `Brittle material (σ_max = ${mat.limitMPa} MPa, t = ${mat.thickMm} mm) snaps along sharp fold lines.`,
-      fix: 'Switch to 120 gsm Bristol (ductile, crisp creases) or 80 gsm Office Paper.',
+      fix: 'Switch to 120 gsm Bristol or 80 gsm Office Paper.',
     });
   } else if (mat.brittle) {
-    warnings.push(`${mat.name} is stiff — pre-score creases with a bone folder to prevent fiber tearing.`);
+    warnings.push(`${mat.name} is stiff; pre-score creases with a bone folder to prevent fiber tearing.`);
   }
 
   // Law 3: Multi-Layer Stack Thickness Limit (Gallivan bound)
@@ -168,7 +169,7 @@ export function buildOrigamiReport(spec, mat, sheet, effNose, noseLandmark, half
   const sim = simulateOrigamiBlueprint(spec, sheet, geomCtx);
 
   if (p.family === 'f117' || p.family === 'b2' || p.family === 'x29') {
-    warnings.push('Unaugmented FBW jet: real flight exhibits pitch/yaw divergence while the paper planform matches the simulation.');
+    warnings.push('Fly-by-wire design: unstable in pitch or yaw without active control.');
   }
 
   return {
@@ -278,14 +279,11 @@ export function autoFixOrigami(spec) {
  * Exact top-down orthographic projection of the compiled 3D simulated aircraft,
  * used on the Multi-Part Airframe card (non-single-sheet sailplane).
  */
-export function renderExactSimulatedPlanform(ir, pal, opts = {}) {
-  const { W = 230, H = 260, showWinglets = true, showReflex = true, showCanards = true } = opts;
+export function renderExactSimulatedPlanform(ir, pal, W = 230, H = 240) {
   const { paperFront: front, paperBack: back, paperStroke: stroke, primary: valley, fail: mtn, pass: ok } = pal;
 
   let minX = Infinity, maxX = -Infinity, maxAbsY = 0.02;
   for (const q of ir.quads) {
-    if (!showWinglets && q.role === 'winglet') continue;
-    if (!showCanards && q.role === 'canard') continue;
     for (const pt of [q.le_in, q.te_in, q.le_out, q.te_out]) {
       minX = Math.min(minX, pt[0]);
       maxX = Math.max(maxX, pt[0]);
@@ -306,8 +304,6 @@ export function renderExactSimulatedPlanform(ir, pal, opts = {}) {
   let svg = '';
   const drawOrder = ['keel', 'wing', 'tail', 'canard', 'nose_fold', 'winglet'];
   for (const role of drawOrder) {
-    if (role === 'winglet' && !showWinglets) continue;
-    if (role === 'canard' && !showCanards) continue;
     for (const q of ir.quads) {
       if (q.role !== role) continue;
       if (role === 'keel') {
@@ -331,7 +327,7 @@ export function renderExactSimulatedPlanform(ir, pal, opts = {}) {
     }
   }
 
-  if (showReflex && Math.abs(ir.geom.elevDeg) > 0.4) {
+  if (Math.abs(ir.geom.elevDeg) > 0.4) {
     const rCol = ir.geom.elevDeg >= 0 ? ok : mtn;
     for (const q of ir.quads) {
       if ((q.role === 'wing' || q.role === 'tail') && Math.abs(q.elevRad) > 0.004) {
@@ -341,7 +337,7 @@ export function renderExactSimulatedPlanform(ir, pal, opts = {}) {
   }
 
   svg += `<line x1="${ox}" y1="${ty(minX)}" x2="${ox}" y2="${ty(maxX)}" stroke="${stroke}" stroke-opacity="0.45" stroke-width="1.1"/>`;
-  return { svg, ox, oy, scale, minX, maxX, maxAbsY, tx, ty };
+  return svg;
 }
 
 /**

@@ -4,16 +4,16 @@
  * analysis and 6-DOF trajectory simulation.
  */
 
-import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-03';
-import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-03';
-import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-03';
+import { clamp, norm3, quadArea, quadCentroid, qFromEuler, qNorm, qRotate, qRotateInv } from './math.js?v=20261229-04';
+import { DEG, getMaterial, getSheet, GRAVITY, NU, PARAM_BOUNDS, RHO } from './config.js?v=20261229-04';
+import { buildOrigamiReport, snapLandmark } from './origami.js?v=20261229-04';
 
 /**
  * Shared thin-wing aerodynamic force coefficients (3D VLM or analytical linear lift +
  * Polhamus leading-edge vortex suction + viscous polar growth + Wieselsberger ground effect
  * + smooth logistic post-stall blend).
  */
-export function computeAeroCoefficients(derivs, aspectRatio, alphaRad, damageFactor, groundEffectFactor = 1.0) {
+function computeAeroCoefficients(derivs, aspectRatio, alphaRad, damageFactor, groundEffectFactor = 1.0) {
   const stallBlend = 1 / (1 + Math.exp((Math.abs(alphaRad) - derivs.alphaStallRad) / 0.11));
   const geLiftBoost = 1 + 0.12 * (1 - groundEffectFactor);
   const clPotential = (derivs.cl0 + derivs.clAlpha * alphaRad) * geLiftBoost;
@@ -108,7 +108,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
     wingLayers = 0.5 * (innerL + outerL);
 
     if (p.family === 'b2') {
-      // B-2A Spirit: straight 33° swept leading edge + authentic 4-segment per-side parallel ±33° double-W sawtooth TE
+      // B-2A Spirit: straight 33° swept leading edge + 4-segment per-side parallel ±33° double-W sawtooth TE
       const b2SweepR = Math.max(15 * DEG, sweepR);
       const tanS = Math.tan(b2SweepR);
       xLe0 = 0;
@@ -737,7 +737,7 @@ export function compileAirframe(spec, tunnelSpeed, tunnelAlphaDeg, tier1Aero = n
  * 4th-order Runge-Kutta (RK4) 6-DOF rigid-body flight trajectory integrator in right-handed
  * FRD/NED coordinates with Wieselsberger ground effect near the floor.
  */
-export function run6Dof(ir, v0, pitchDeg, rollDeg, z0Alt, pert, windFn, record) {
+function run6Dof(ir, v0, pitchDeg, rollDeg, z0Alt, pert, windFn, record) {
   const m = ir.mass, d = ir.derivs;
   const dmg = ir.tunnel.flightFailure === 'cracked' ? 0.48 : ir.tunnel.flightFailure === 'buckled' ? 0.58 : 1.0;
   let q = qFromEuler(rollDeg * DEG, pitchDeg * DEG, 0);
@@ -882,9 +882,9 @@ export function run6Dof(ir, v0, pitchDeg, rollDeg, z0Alt, pert, windFn, record) 
 }
 
 /**
- * Compute honest, regime- and solver-specific uncertainty bounds for a specific active view:
+ * Compute regime- and solver-specific uncertainty bounds for a specific active view:
  *   - `studio`: current Wind Tunnel flow condition (wtSpeed, wtAlphaDeg, local Re, LSB, flex)
- *   - `matrix`: 6-Chamber flight bench (solver accuracy + explicit note on hand-throw variance)
+ *   - `matrix`: 6-Chamber flight bench (solver accuracy + note on hand-throw variance)
  */
 function computeRegimeBounds({
   view,
@@ -920,11 +920,11 @@ function computeRegimeBounds({
     if (visc && visc.bubbleBurst) {
       liftE += 5.5;
       dragE += 8.0;
-      drivers.push(`Low-Re laminar separation bubble burst detected on upper surface (x/c ≈ ${visc.xSepUpper.toFixed(2)}): separated shear flow widens drag bounds.`);
+      drivers.push(`Low-Re laminar separation bubble burst on upper surface (x/c ≈ ${visc.xSepUpper.toFixed(2)}): separated shear flow widens drag bounds.`);
     } else if (reWt < 4.5e4 || (visc && visc.hasLSB)) {
       liftE += 1.5;
       dragE += 3.0;
-      drivers.push(`Low-Re laminar separation bubble regime (Re ≈ ${Math.round(reWt / 1000)}k): transition & reattachment add modest viscous uncertainty.`);
+      drivers.push(`Low-Re laminar separation bubble regime (Re ≈ ${Math.round(reWt / 1000)}k): transition and reattachment add viscous uncertainty.`);
     } else {
       drivers.push(`Attached thin-wing regime (Re ≈ ${Math.round(reWt / 1000)}k, α = ${wtAlphaDeg.toFixed(1)}°): steady potential + boundary-layer coupling.`);
     }
@@ -932,21 +932,21 @@ function computeRegimeBounds({
     if (absA > 21) {
       liftE += 14;
       dragE += 18;
-      drivers.push(`Deep stall / vortex burst (α = ${absA.toFixed(0)}°): massive unsteady separation exceeds steady VLM/BL theory.`);
+      drivers.push(`Deep stall / vortex burst (α = ${absA.toFixed(0)}°): unsteady separation exceeds steady VLM/BL theory.`);
     } else if (absA > 14) {
       liftE += 5;
       dragE += 7;
-      drivers.push(`High angle of attack (α = ${absA.toFixed(0)}°): leading-edge vortex lift & incipient separation widen error bars.`);
+      drivers.push(`High angle of attack (α = ${absA.toFixed(0)}°): leading-edge vortex lift and incipient separation widen error bars.`);
     }
 
     if (ir.tunnel.failureMode === 'cracked') {
       liftE += 14;
       dragE += 18;
-      drivers.push(`Brittle ${ir.mat.name} cracked at root crease — fractured aerodynamics are highly nonlinear.`);
+      drivers.push(`Brittle ${ir.mat.name} cracked at root crease; fractured aerodynamics are nonlinear.`);
     } else if (ir.tunnel.failureMode === 'buckled' || ir.tunnel.failureMode === 'bending') {
       liftE += 6.5;
       dragE += 8.5;
-      drivers.push(`Aeroelastic flex (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm) alters effective dihedral & camber under load.`);
+      drivers.push(`Aeroelastic flex (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm) alters effective dihedral and camber under load.`);
     }
 
     const rangeE = Math.min(45, 0.50 * liftE + 0.55 * dragE);
@@ -970,7 +970,7 @@ function computeRegimeBounds({
     };
   }
 
-  // Test Matrix view: 6-chamber flight bench
+  // Test Flight view: 6-chamber flight bench
   if (isTier1) {
     drivers.push(`Active solver: 3D VLM (${d.vlmPanels} panels) + 2D Viscous BL + RK4 6-DOF with ground effect (Re_trim ≈ ${Math.round(d.reTrim / 1000)}k).`);
   } else {
@@ -996,20 +996,20 @@ function computeRegimeBounds({
   if (fbwUnstable || anyTumbled) {
     liftE += 7;
     dragE += 9;
-    drivers.push(`Unaugmented instability / tumble detected: chaotic trajectories are sensitive to tiny initial perturbations.`);
+    drivers.push(`Unaugmented instability or tumble detected: trajectories are sensitive to small initial perturbations.`);
   }
 
   if (ir.tunnel.flightFailure === 'cracked') {
     liftE += 14;
     dragE += 18;
-    drivers.push(`Brittle ${ir.mat.name} fractures under launch load — post-failure flight path is highly nonlinear.`);
+    drivers.push(`Brittle ${ir.mat.name} fractures under launch load; post-failure flight path is nonlinear.`);
   } else if (ir.tunnel.flightFailure === 'buckled') {
     liftE += 8;
     dragE += 10;
-    drivers.push(`Wings buckle under launch g-load — aeroelastic deformation degrades glide predictability.`);
+    drivers.push(`Wings buckle under launch g-load; aeroelastic deformation degrades glide predictability.`);
   }
 
-  drivers.push(`Real-world note: hand-throw speed/angle and paper-crease asymmetry add ±8–12% physical scatter beyond solver bounds (sampled in Build Tolerance).`);
+  drivers.push(`Hand-throw speed, launch angle, and crease asymmetry add ±8–12% scatter beyond solver bounds (sampled in Build Tolerance).`);
 
   const rangeE = Math.min(45, 0.55 * liftE + 0.65 * dragE);
   const tier = (rangeE <= 10.5 && maxFlightA <= 16 && !fbwUnstable && ir.tunnel.flightFailure === 'intact')
@@ -1032,7 +1032,7 @@ function computeRegimeBounds({
   };
 }
 
-/** Run the complete 6-chamber flight test matrix, view-aware uncertainty bounds, and deterministic Flight Coach. */
+/** Run the 6-chamber Test Flight suite, view-aware uncertainty bounds, and deterministic Flight Coach. */
 export function evaluateAll(spec, wtSpeed, wtAlphaDeg, tier1Aero = null) {
   const ir = compileAirframe(spec, wtSpeed, wtAlphaDeg, tier1Aero);
   const d = ir.derivs;
@@ -1130,35 +1130,35 @@ export function evaluateAll(spec, wtSpeed, wtAlphaDeg, tier1Aero = null) {
       severity: 'fail',
       title: `Wing Root Cracked (${ir.mat.name})`,
       body: `Peak stress (${ir.tunnel.stressMPa.toFixed(1)} MPa) exceeded brittle fracture limit (${ir.tunnel.limitMPa} MPa). Switch to ductile paper or thicken root chord.`,
-      fix: { id: 'switch_heavy120', label: 'Switch to Crisp 120 gsm Paper' },
+      fix: { id: 'switch_heavy120', label: 'Switch to 120 gsm Paper' },
     });
   } else if (ir.tunnel.failureMode === 'buckled') {
     coach.push({
       severity: 'fail',
       title: `Crease Buckled (${ir.mat.name})`,
-      body: `Flimsy wings folded upward (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm flex) under aerodynamic load. Use stiffer paper or add winglets.`,
-      fix: { id: 'switch_heavy120', label: 'Upgrade to 120 gsm Paper' },
+      body: `Wings buckled upward (${Math.abs(ir.tunnel.tipFlexMm).toFixed(1)} mm flex) under load. Use stiffer paper or add winglets.`,
+      fix: { id: 'switch_heavy120', label: 'Switch to 120 gsm Paper' },
     });
   }
   if (isO && spec.origami.family === 'b2' && !yawS) {
     coach.push({
       severity: 'fail',
       title: 'Tailless B-2 Yaw Instability (FBW)',
-      body: `Zero keel gives Cnβ = ${d.cnBeta.toFixed(3)} (unstable without split-drag rudders). Origami blueprint remains foldable.`,
+      body: `Zero keel gives Cnβ = ${d.cnBeta.toFixed(3)} (unstable without split-drag rudders).`,
       fix: { id: 'stabilize_b2', label: 'Stabilize B-2 (Tip Fins + Reflex)' },
     });
   } else if (isO && spec.origami.family === 'f117' && !pitchS) {
     coach.push({
       severity: 'fail',
       title: 'F-117 Relaxed Pitch (FBW)',
-      body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (aft CG like the real jet). Origami blueprint remains foldable.`,
+      body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (aft CG, matching the real jet).`,
       fix: { id: 'stabilize_f117', label: 'Stabilize F-117 (+2 Nose Locks + Reflex)' },
     });
   } else if (isO && spec.origami.family === 'x29' && !pitchS) {
     coach.push({
       severity: 'fail',
       title: 'X-29 Forward-Sweep Instability (FBW)',
-      body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (forward-swept wings + canards shift AC ahead of CG). Origami blueprint remains foldable.`,
+      body: `Static margin is ${d.staticMarginPct.toFixed(1)}% (forward-swept wings and canards shift AC ahead of CG).`,
       fix: { id: 'stabilize_x29', label: 'Stabilize X-29 (+2 Nose Locks + Trim)' },
     });
   } else if (!pitchS) {

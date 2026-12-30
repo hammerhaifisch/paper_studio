@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none';" />
-  <meta name="description" content="Paper Studio — browser-based 3D paper aircraft aerodynamics simulator, interactive wing sculptor, 6-chamber flight test matrix, and origami blueprint generator." />
+  <meta name="description" content="Paper Studio: browser-based 3D paper aircraft aerodynamics simulator, wing sculptor, 6-chamber flight test suite, and origami folding guide." />
   <meta name="theme-color" content="#f5f2eb" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#111419" media="(prefers-color-scheme: dark)" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Paper Studio" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232563eb'/%3E%3Cpath d='M19 5L10.5 13.5M19 5L14 19L10.5 13.5L5 10L19 5Z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <title>Paper Studio — 3D Aerodynamics &amp; Origami Wind Tunnel</title>
-  <link rel="stylesheet" href="./styles.css?v=20261229-03" />
+  <title>Paper Studio | 3D Aerodynamics &amp; Origami Wind Tunnel</title>
+  <link rel="stylesheet" href="./styles.css?v=20261229-04" />
   <style>
     :root {
       --background: #f5f2eb;
@@ -96,13 +96,15 @@
     summary { list-style: none; cursor: pointer; }
     summary::-webkit-details-marker { display: none; }
     canvas { display: block; }
+    .status-dot { width: 7px; height: 7px; border-radius: 9999px; flex-shrink: 0; display: inline-block; }
+    .cue-bar { display: inline-block; width: 12px; height: 2.5px; border-radius: 2px; vertical-align: middle; margin-right: 2px; }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen flex flex-col">
   <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)] px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
     <div class="flex flex-wrap items-center gap-2.5 min-w-0">
       <div class="flex items-center gap-2 shrink-0">
-        <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] grid place-items-center shrink-0 shadow-sm" aria-hidden="true">
+        <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] grid place-items-center shrink-0" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
             <path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/>
           </svg>
@@ -110,8 +112,8 @@
         <h1 class="text-sm font-bold tracking-tight whitespace-nowrap">Paper Studio</h1>
       </div>
 
-      <label id="preset-bubble" class="flex items-center gap-2 px-3 py-1 rounded-full border-2 shadow-sm cursor-pointer transition min-w-0" style="border-color:var(--primary);background:color-mix(in srgb, var(--primary) 10%, var(--card))">
-        <span id="preset-cat" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold whitespace-nowrap shrink-0" style="background:var(--primary);color:var(--primary-foreground)">Classic</span>
+      <label id="preset-bubble" class="flex items-center gap-2 px-3 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition min-w-0">
+        <span id="preset-cat" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold whitespace-nowrap shrink-0">Classic</span>
         <select id="preset-select" aria-label="Choose aircraft design" class="bg-transparent text-[var(--foreground)] text-sm font-semibold pr-1 max-w-[230px] sm:max-w-[290px] truncate cursor-pointer focus:outline-none"></select>
       </label>
     </div>
@@ -139,16 +141,16 @@
     <div class="flex items-start justify-between gap-3 mb-2">
       <div>
         <h2 id="bounds-scope" class="text-base font-semibold">Simulation Error Bounds</h2>
-        <p id="bounds-solver" class="text-xs font-mono text-[var(--muted-foreground)] mt-0.5">—</p>
+        <p id="bounds-solver" class="text-xs font-mono text-[var(--muted-foreground)] mt-0.5">--</p>
       </div>
       <form method="dialog">
         <button type="submit" id="close-bounds" class="px-2 py-1 text-xs rounded border border-[var(--border)] cursor-pointer">Close</button>
       </form>
     </div>
     <div class="grid grid-cols-3 gap-2 my-3">
-      <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Lift</div><div id="err-lift" class="font-mono font-semibold text-sm">—</div></div>
-      <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Drag</div><div id="err-drag" class="font-mono font-semibold text-sm">—</div></div>
-      <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div id="err-third-label" class="text-xs text-[var(--muted-foreground)]">Overall</div><div id="err-range" class="font-mono font-semibold text-sm">—</div></div>
+      <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Lift</div><div id="err-lift" class="font-mono font-semibold text-sm">--</div></div>
+      <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Drag</div><div id="err-drag" class="font-mono font-semibold text-sm">--</div></div>
+      <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div id="err-third-label" class="text-xs text-[var(--muted-foreground)]">Overall</div><div id="err-range" class="font-mono font-semibold text-sm">--</div></div>
     </div>
     <ul id="err-drivers" class="list-disc pl-5 space-y-1.5 text-xs text-[var(--muted-foreground)]"></ul>
   </dialog>
@@ -161,17 +163,17 @@
         <p id="preset-tagline" class="text-xs text-[var(--muted-foreground)] leading-snug"></p>
         <button type="button" id="undo-btn" disabled class="px-2 py-1 text-xs rounded border border-[var(--border)] disabled:opacity-40 cursor-pointer shrink-0">Undo</button>
       </div>
-      <div id="fbw-note" class="hidden p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs leading-snug"></div>
+      <div id="fbw-note" class="hidden p-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] leading-snug"></div>
 
       <div class="pt-2.5 border-t border-[var(--border)] space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Material</span>
-          <span id="mat-trait" class="text-xs font-mono text-[var(--muted-foreground)]">—</span>
+          <span id="mat-trait" class="text-xs font-mono text-[var(--muted-foreground)]">--</span>
         </div>
         <select id="material-select" aria-label="Sheet material" class="w-full px-2 py-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs cursor-pointer"></select>
         <div class="flex items-center justify-between gap-2 text-xs">
           <select id="sheet-select" aria-label="Sheet size" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs"></select>
-          <span id="mass-readout" class="font-mono text-[var(--muted-foreground)]">— g</span>
+          <span id="mass-readout" class="font-mono text-[var(--muted-foreground)]">-- g</span>
         </div>
         <label id="landmark-wrap" class="flex items-center gap-2 text-xs text-[var(--muted-foreground)] cursor-pointer">
           <input id="landmark-chk" type="checkbox" checked />
@@ -224,8 +226,8 @@
 
             <div class="flex flex-wrap items-center gap-1.5">
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-slice" type="checkbox" checked /><span>Airfoil</span></label>
-              <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-sculpt" type="checkbox" checked /><span>Sculpt</span></label>
-              <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-forces" type="checkbox" checked /><span>Forces</span></label>
+              <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-sculpt" type="checkbox" /><span>Sculpt</span></label>
+              <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-forces" type="checkbox" /><span>Forces</span></label>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-flow" type="checkbox" checked /><span>Airflow</span></label>
               <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-1 cursor-pointer"><input id="chk-orbit" type="checkbox" /><span>Auto-Orbit</span></label>
               <button type="button" id="reset-cam-btn" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer" title="Reset 3D camera angle">Reset View</button>
@@ -234,7 +236,7 @@
 
           <div id="studio-slot" class="relative flex-1 min-h-[310px] sm:min-h-[380px] rounded-xl border border-[var(--border)] overflow-hidden select-none">
             <canvas id="hud-canvas" class="absolute inset-0 w-full h-full z-10 cursor-grab" style="touch-action:none"></canvas>
-            <div class="absolute left-2 right-2 bottom-2 z-20 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] shadow-sm text-xs">
+            <div class="absolute left-2 right-2 bottom-2 z-20 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] text-xs">
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
                   <span>Airspeed</span>
@@ -247,7 +249,7 @@
                   <span id="wt-alpha-val" class="font-mono text-[var(--foreground)] w-10">7.0°</span>
                 </label>
               </div>
-              <div id="sculpt-hint" class="hidden sm:block font-mono text-[var(--muted-foreground)]">Hover handles to sculpt · Drag empty space to orbit</div>
+              <div id="sculpt-hint" class="hidden sm:block font-mono text-[var(--muted-foreground)]">Drag to orbit · Scroll to zoom</div>
             </div>
           </div>
 
@@ -255,7 +257,7 @@
             <div class="px-3 py-1.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
                 <span class="font-semibold text-[var(--foreground)] whitespace-nowrap">Airfoil</span>
-                <span id="slice-meta" class="font-mono text-[var(--muted-foreground)] truncate">—</span>
+                <span id="slice-meta" class="font-mono text-[var(--muted-foreground)] truncate">--</span>
               </div>
               <label class="flex items-center gap-1.5 text-[var(--muted-foreground)] shrink-0">
                 <span>Span Cut</span>
@@ -278,7 +280,7 @@
       <div>
         <div class="flex items-center justify-between mb-1.5">
           <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Flight Rating</span>
-          <span id="fbw-chip" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border border-[var(--border)]">—</span>
+          <span id="fbw-chip" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border border-[var(--border)]">--</span>
         </div>
         <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-center justify-between">
           <div>
@@ -295,28 +297,28 @@
       <div class="pt-2.5 border-t border-[var(--border)] space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Body Stress &amp; Loads</span>
-          <span id="struct-badge" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border">—</span>
+          <span id="struct-badge" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border">--</span>
         </div>
         <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-2">
           <div class="flex justify-between text-xs font-mono">
             <span class="text-[var(--muted-foreground)]">Peak Stress</span>
-            <span id="stress-readout">— / — MPa</span>
+            <span id="stress-readout">-- / -- MPa</span>
           </div>
           <div class="h-2 rounded-full bg-[var(--card)] border border-[var(--border)] overflow-hidden">
             <div id="stress-bar" class="h-full transition-all duration-100" style="width:20%;background:var(--success)"></div>
           </div>
-          <div class="grid grid-cols-3 gap-1.5 pt-1 text-center font-mono">
-            <div class="p-1.5 rounded bg-[var(--card)] border border-[var(--border)]">
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)] text-center font-mono">
+            <div>
               <div class="text-xs text-[var(--muted-foreground)]">Lift</div>
-              <div id="f-lift" class="text-xs font-semibold">—</div>
+              <div id="f-lift" class="text-xs font-semibold">--</div>
             </div>
-            <div class="p-1.5 rounded bg-[var(--card)] border border-[var(--border)]">
+            <div>
               <div class="text-xs text-[var(--muted-foreground)]">Drag</div>
-              <div id="f-drag" class="text-xs font-semibold">—</div>
+              <div id="f-drag" class="text-xs font-semibold">--</div>
             </div>
-            <div class="p-1.5 rounded bg-[var(--card)] border border-[var(--border)]">
+            <div>
               <div class="text-xs text-[var(--muted-foreground)]">Flex</div>
-              <div id="t-flex" class="text-xs font-semibold">—</div>
+              <div id="t-flex" class="text-xs font-semibold">--</div>
             </div>
           </div>
         </div>
@@ -324,10 +326,10 @@
 
       <div class="pt-2.5 border-t border-[var(--border)]">
         <div class="grid grid-cols-2 gap-1.5">
-          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Static Margin</div><div id="t-sm" class="font-mono font-semibold text-xs mt-0.5">—</div></div>
-          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Yaw Cnβ</div><div id="t-cnb" class="font-mono font-semibold text-xs mt-0.5">—</div></div>
-          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Roll Clβ</div><div id="t-clb" class="font-mono font-semibold text-xs mt-0.5">—</div></div>
-          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Tolerance</div><div id="t-tol" class="font-mono font-semibold text-xs mt-0.5">—</div></div>
+          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Static Margin</div><div id="t-sm" class="font-mono font-semibold text-xs mt-0.5">--</div></div>
+          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Yaw Cnβ</div><div id="t-cnb" class="font-mono font-semibold text-xs mt-0.5">--</div></div>
+          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Roll Clβ</div><div id="t-clb" class="font-mono font-semibold text-xs mt-0.5">--</div></div>
+          <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)]">Tolerance</div><div id="t-tol" class="font-mono font-semibold text-xs mt-0.5">--</div></div>
         </div>
         <div id="eigen-chips" class="flex flex-wrap gap-1.5 mt-2"></div>
       </div>
@@ -337,13 +339,12 @@
       <div class="pt-2.5 border-t border-[var(--border)]">
         <div class="flex items-center justify-between mb-1.5">
           <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Flight Coach</span>
-          <span class="text-xs font-mono text-[var(--muted-foreground)]">1-Click Fix</span>
         </div>
         <div id="coach-list" class="space-y-2"></div>
       </div>
     </aside>
   </div>
 
-  <script type="module" src="./src/main.js?v=20261229-03"></script>
+  <script type="module" src="./src/main.js?v=20261229-04"></script>
 </body>
 </html>

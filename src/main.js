@@ -1,9 +1,9 @@
 /**
- * Paper Studio UI controller, interactive 3D/matrix orbit controllers,
- * 3-column Origami Blueprint view, and animation loop.
+ * Paper Studio UI controller, interactive 3D/Test Flight orbit controllers,
+ * 3-column Origami view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-03';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-04';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261229-03';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-03';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-03';
+} from './config.js?v=20261229-04';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-04';
+import { autoFixOrigami, FOLD_META, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-04';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,9 +29,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261229-03';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-03';
-import { renderSimulationGuide } from './guide.js?v=20261229-03';
+} from './renderer3d.js?v=20261229-04';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-04';
+import { renderSimulationGuide } from './guide.js?v=20261229-04';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -112,8 +112,8 @@ let cachedPlaneGL = null;
 let cachedFlightPlaneGL = null;
 let currentView = 'studio';
 let showSlice = true;
-let showSculpt = true;
-let showForces = true;
+let showSculpt = false;
+let showForces = false;
 let showFlow = true;
 let autoOrbit = false;
 let paused = false;
@@ -129,7 +129,6 @@ const chamberSlots = new Map();
 let activeHandle = null;
 let hoveredHandle = null;
 let lastVP = m4Identity();
-let lastOverlayAnchors = null;
 let lastFrameMs = 0;
 
 const glEngine = new StudioWebGL(byId('webgl-canvas'));
@@ -312,7 +311,7 @@ function buildChamberCards() {
       <div class="bg-[var(--card)] px-2.5 py-1.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div id="ct-${id}" class="text-xs font-semibold truncate">Loading…</div>
-          <div id="cs-${id}" class="text-xs text-[var(--muted-foreground)] truncate">—</div>
+          <div id="cs-${id}" class="text-xs text-[var(--muted-foreground)] truncate">--</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" id="crst-${id}" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-[11px] font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer" title="Reset 3D camera">↺</button>
@@ -321,11 +320,10 @@ function buildChamberCards() {
       </div>
       <div id="cslot-${id}" class="relative flex-1 min-h-[175px] cursor-grab select-none" style="touch-action:none" title="Drag to orbit 3D view · Scroll to zoom · Double-click to reset">
         <canvas class="c2d-fb hidden absolute inset-0 w-full h-full pointer-events-none"></canvas>
-        <span class="pointer-events-none absolute right-2 bottom-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--card)] text-[var(--muted-foreground)] opacity-60">Drag to orbit</span>
       </div>
       <div class="bg-[var(--card)] px-2.5 py-1.5 border-t border-[var(--border)] flex items-baseline justify-between gap-2 font-mono">
-        <span id="cm1-${id}" class="text-xs font-semibold">—</span>
-        <span id="cm2-${id}" class="text-xs text-[var(--muted-foreground)]">—</span>
+        <span id="cm1-${id}" class="text-xs font-semibold">--</span>
+        <span id="cm2-${id}" class="text-xs text-[var(--muted-foreground)]">--</span>
       </div>
     `;
 
@@ -354,8 +352,8 @@ function buildChamberCards() {
       const dy = e.clientY - co.ly;
       co.lx = e.clientX;
       co.ly = e.clientY;
-      co.theta -= dx * 0.009;
-      co.phi = clamp(co.phi - dy * 0.009, 0.20, 1.48);
+      co.theta += dx * 0.009;
+      co.phi = clamp(co.phi + dy * 0.009, 0.20, 1.48);
     });
     const endDrag = () => {
       co.dragging = false;
@@ -391,10 +389,7 @@ function renderPresetDropdown() {
     .join('');
 
   const active = getPreset(activePresetId);
-  const bubble = byId('preset-bubble');
   const cat = byId('preset-cat');
-  bubble.style.borderColor = active.catCol;
-  bubble.style.background = `color-mix(in srgb, ${active.catCol} 12%, var(--card))`;
   cat.textContent = active.cat;
   cat.style.background = active.catCol;
   cat.style.color = '#ffffff';
@@ -403,7 +398,7 @@ function renderPresetDropdown() {
   const fbw = byId('fbw-note');
   if (active.fbw) {
     fbw.classList.remove('hidden');
-    fbw.textContent = `⚡ ${active.fbw}`;
+    fbw.textContent = active.fbw;
   } else {
     fbw.classList.add('hidden');
   }
@@ -462,13 +457,13 @@ function renderOrigamiView() {
   const pal = getTheme();
 
   const issuesHtml = rep.issues.length ? `
-    <div class="bg-[var(--card)] border-2 rounded-xl p-4 space-y-2.5" style="border-color:var(--error)">
+    <div class="bg-[var(--card)] border rounded-xl p-4 space-y-2.5" style="border-color:var(--error)">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold" style="background:var(--error);color:#ffffff">✕ Unfoldable from 1 Sheet</span>
-          <h3 class="text-sm font-semibold">Origami Geometric / Physical Constraint Violation</h3>
+          <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold" style="background:var(--error);color:#ffffff">Unfoldable</span>
+          <h3 class="text-sm font-semibold">Cannot Fold from One Sheet</h3>
         </div>
-        <button type="button" id="origami-autofix-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shadow-sm" style="background:var(--primary);color:var(--primary-foreground)">${TOOL_ICON_SVG}<span>Auto-Fix for Origami</span></button>
+        <button type="button" id="origami-autofix-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style="background:var(--primary);color:var(--primary-foreground)">${TOOL_ICON_SVG}<span>Auto-Fix for Origami</span></button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
         ${rep.issues.map((it) => `
@@ -482,7 +477,7 @@ function renderOrigamiView() {
     </div>` : '';
 
   if (!rep.is_origami_mode) {
-    const simSvg = renderExactSimulatedPlanform(ir, pal, { W: 230, H: 240, showWinglets: true, showReflex: true, showCanards: true }).svg;
+    const simSvg = renderExactSimulatedPlanform(ir, pal, 230, 240);
     box.innerHTML = `
       <div class="max-w-4xl mx-auto space-y-3">
         ${issuesHtml}
@@ -492,7 +487,7 @@ function renderOrigamiView() {
           </div>
           <div class="space-y-2">
             <h2 class="text-base font-semibold">Multi-Part Airframe</h2>
-            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">This design uses separate parts (detached fuselage boom, T-tail, or nose ballast) that cannot be folded from a single uncut paper sheet. Click <strong>Auto-Fix for Origami</strong> above to compute the closest foldable single-sheet twin with minimal changes.</p>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Separate parts (detached fuselage boom, T-tail, and nose ballast) cannot be folded from one uncut sheet. Select <strong>Auto-Fix for Origami</strong> above to generate the closest single-sheet equivalent.</p>
           </div>
         </div>
       </div>`;
@@ -503,17 +498,9 @@ function renderOrigamiView() {
 
   activeFoldStep = clamp(activeFoldStep, 1, Math.max(1, rep.steps.length));
   const curStep = rep.steps[activeFoldStep - 1];
-  const stM = {
-    fold_unfold: { c: pal.primary,    d: '6 4',       l: 'Fold & Unfold' },
-    valley:      { c: pal.primary,    d: '6 4',       l: 'Valley Fold' },
-    mountain:    { c: pal.fail,       d: '9 3 2 3',   l: 'Mountain Fold' },
-    flip:        { c: pal.muted,      d: '4 4',       l: 'Flip Over' },
-    reverse:     { c: pal.warn,       d: '3 3',       l: 'Inside Reverse' },
-    pleat:       { c: pal.flowAccent, d: '7 3',       l: 'Z-Pleat' },
-    cut:         { c: pal.fail,       d: '4 3',       l: 'Scissors Cut' },
-    open:        { c: pal.pass,       d: '4 3',       l: 'Open & Shape' },
-    trim:        { c: pal.pass,       d: '4 3',       l: 'Airfoil Trim' },
-  };
+  const stM = Object.fromEntries(
+    Object.entries(FOLD_META).map(([k, v]) => [k, { c: pal[v.colorKey], d: v.dash, l: v.label }]),
+  );
   const curStyle = stM[curStep.fold] || stM.valley;
 
   const beforeSvg = renderOrigamiStepDiagram(curStep, 'before', pal);
@@ -521,8 +508,8 @@ function renderOrigamiView() {
 
   const hasScissors = rep.tools_required.includes('Scissors');
   const toolsBadge = hasScissors
-    ? `<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle('warn')}">✂ Scissors</span>`
-    : `<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="color:${pal.muted};border-color:var(--border)">Pure Origami</span>`;
+    ? `<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle('warn')}">Scissors</span>`
+    : '';
 
   const asp = rep.is_landscape ? (rep.sheet_length_mm / rep.sheet_width_mm) : (rep.sheet_width_mm / rep.sheet_length_mm);
   const svgW = 240;
@@ -538,7 +525,7 @@ function renderOrigamiView() {
   const stepsHtml = rep.steps.map((s) => {
     const m = stM[s.fold] || stM.valley;
     const act = s.step === activeFoldStep;
-    return `<button type="button" data-fs="${s.step}" class="fs-btn w-full text-left p-2.5 rounded-lg border flex gap-2.5 items-start cursor-pointer transition ${act ? 'border-[var(--primary)] bg-[var(--background)] shadow-sm' : 'border-[var(--border)] hover:border-[var(--primary)]'}"><span class="w-6 h-6 rounded-full border border-[var(--border)] grid place-items-center font-mono text-xs font-semibold shrink-0" ${act ? 'style="background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)"' : ''}>${s.step}</span><span class="flex-1 min-w-0"><span class="flex items-center justify-between gap-2"><strong class="text-xs truncate">${escapeHtml(s.title)}</strong><span class="text-[11px] font-mono shrink-0" style="color:${m.c}">${escapeHtml(m.l)}</span></span><span class="block text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${escapeHtml(s.instruction)}</span></span></button>`;
+    return `<button type="button" data-fs="${s.step}" class="fs-btn w-full text-left p-2.5 rounded-lg border flex gap-2.5 items-start cursor-pointer transition ${act ? 'border-[var(--primary)] bg-[var(--background)]' : 'border-[var(--border)] hover:border-[var(--primary)]'}"><span class="w-6 h-6 rounded-full border border-[var(--border)] grid place-items-center font-mono text-xs font-semibold shrink-0" ${act ? 'style="background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)"' : ''}>${s.step}</span><span class="flex-1 min-w-0"><span class="flex items-center justify-between gap-2"><strong class="text-xs truncate">${escapeHtml(s.title)}</strong><span class="text-[11px] font-mono shrink-0" style="color:${m.c}">${escapeHtml(m.l)}</span></span><span class="block text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${escapeHtml(s.instruction)}</span></span></button>`;
   }).join('');
 
   const isFinalStep = activeFoldStep === rep.steps.length;
@@ -552,7 +539,7 @@ function renderOrigamiView() {
       return `<span><strong style="color:${pal.fail}">-·-</strong> Lift ridge UP</span><span><strong style="color:${pal.primary}">---</strong> Crease shoulders DOWN</span>`;
     }
     if (curStep.fold === 'cut') {
-      return `<span><strong style="color:${pal.fail}">✂ --</strong> Cut along red dashed line</span>`;
+      return `<span><strong style="color:${pal.fail}">--</strong> Cut along red dashed line</span>`;
     }
     if (curStep.fold === 'fold_unfold') {
       return `<span><strong style="color:${pal.primary}">---</strong> Fold, crease firmly, and unfold flat</span>`;
@@ -576,7 +563,7 @@ function renderOrigamiView() {
       return `<span><strong style="color:${pal.pass}">↗</strong> Open wings to match Front Profile</span>`;
     }
     if (curStep.fold === 'trim') {
-      return `<span><strong style="color:${pal.pass}">—</strong> Upward curl · <strong style="color:${pal.fail}">—</strong> Downward curl</span>`;
+      return `<span><span class="cue-bar" style="background:${pal.pass}"></span>Upward curl · <span class="cue-bar" style="background:${pal.fail}"></span>Downward curl</span>`;
     }
     return '';
   })();
@@ -590,9 +577,9 @@ function renderOrigamiView() {
         <div class="origami-col-steps bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-2.5 min-h-0 lg:h-full">
           <div class="flex items-center justify-between gap-2 shrink-0">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Folding Steps</h3>
-            <span class="flex items-center gap-1.5 shrink-0">${toolsBadge}<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable ? 'pass' : 'fail')}">${rep.is_foldable ? '✓ Foldable' : '✕ Unfoldable'}</span></span>
+            <span class="flex items-center gap-1.5 shrink-0">${toolsBadge}<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable ? 'pass' : 'fail')}">${rep.is_foldable ? 'Foldable' : 'Unfoldable'}</span></span>
           </div>
-          ${rep.warnings.map((w) => `<div class="p-2 rounded-lg border border-[var(--warning)] bg-[var(--background)] text-xs shrink-0">▲ ${escapeHtml(w)}</div>`).join('')}
+          ${rep.warnings.map((w) => `<div class="p-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] shrink-0">${escapeHtml(w)}</div>`).join('')}
           <div id="fs-list" class="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">${stepsHtml}</div>
         </div>
 
@@ -613,7 +600,7 @@ function renderOrigamiView() {
             <span><strong style="color:${pal.primary}">---</strong> Valley / Ref</span>
             <span><strong style="color:${pal.fail}">-·-</strong> Mountain</span>
             <span><strong style="color:${pal.warn}">···</strong> Reverse</span>
-            ${hasScissors ? `<span><strong style="color:${pal.fail}">✂ --</strong> Scissors Cut</span>` : `<span><strong style="color:${pal.pass}">0</strong> Cuts / Glue</span>`}
+            ${hasScissors ? `<span><strong style="color:${pal.fail}">--</strong> Scissors Cut</span>` : ''}
           </div>
           <div class="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--muted-foreground)] shrink-0 space-y-0.5">
             <div>${escapeHtml(budgetNote)}</div>
@@ -688,7 +675,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261229-03', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-04', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {
@@ -724,7 +711,7 @@ function renderBoundsUI() {
   const bBtn = byId('bounds-btn');
   const ebStatus = eb.tier === 'high' ? 'pass' : eb.tier === 'moderate' ? 'warn' : 'fail';
   bBtn.setAttribute('style', statusStyle(ebStatus));
-  bBtn.textContent = `${eb.tier === 'high' ? '✓' : eb.tier === 'moderate' ? '▲' : '✕'} ${eb.label}`;
+  bBtn.textContent = eb.label;
   bBtn.title = `${eb.scopeTitle} · ${eb.solverLabel}`;
 
   byId('bounds-scope').textContent = eb.scopeTitle || 'Simulation Error Bounds';
@@ -757,7 +744,7 @@ function applyEvaluation(result) {
     byId(`ct-${ch.id}`).textContent = ch.title;
     byId(`cs-${ch.id}`).textContent = ch.sub;
     const st = byId(`cst-${ch.id}`);
-    st.textContent = ch.status === 'pass' ? '✓ Pass' : ch.status === 'warn' ? '▲ Warn' : '✕ Fail';
+    st.textContent = ch.status === 'pass' ? 'Pass' : ch.status === 'warn' ? 'Warn' : 'Fail';
     st.setAttribute('style', statusStyle(ch.status));
     byId(`cm1-${ch.id}`).textContent = ch.m1;
     byId(`cm2-${ch.id}`).textContent = ch.m2;
@@ -769,22 +756,22 @@ function applyEvaluation(result) {
 
   const fbwChip = byId('fbw-chip');
   if (latest.eigen.fbwUnstable) {
-    fbwChip.textContent = '✕ FBW Unstable';
+    fbwChip.textContent = 'FBW Unstable';
     fbwChip.setAttribute('style', statusStyle('fail'));
   } else if (latest.overall >= 68) {
-    fbwChip.textContent = '✓ Stable Flyer';
+    fbwChip.textContent = 'Stable';
     fbwChip.setAttribute('style', statusStyle('pass'));
   } else {
-    fbwChip.textContent = '▲ Needs Trim';
+    fbwChip.textContent = 'Needs Trim';
     fbwChip.setAttribute('style', statusStyle('warn'));
   }
 
   const sBadge = byId('struct-badge');
   const sMap = {
-    intact:  ['pass', '✓ Intact'],
-    bending: ['warn', '〰 Bending'],
-    buckled: ['fail', '⚠ Buckled'],
-    cracked: ['fail', '⚡ Cracked'],
+    intact:  ['pass', 'Intact'],
+    bending: ['warn', 'Bending'],
+    buckled: ['fail', 'Buckled'],
+    cracked: ['fail', 'Cracked'],
   }[t.failureMode];
   sBadge.textContent = sMap[1];
   sBadge.setAttribute('style', statusStyle(sMap[0]));
@@ -803,19 +790,19 @@ function applyEvaluation(result) {
 
   const eig = latest.eigen;
   byId('eigen-chips').innerHTML = [
-    [eig.pitchS ? 'pass' : 'fail', `${eig.pitchS ? '✓' : '✕'} Pitch`],
-    [eig.yawS ? 'pass' : 'fail', `${eig.yawS ? '✓' : '✕'} Yaw`],
-    [eig.rollS ? 'pass' : 'warn', `${eig.rollS ? '✓' : '▲'} Roll`],
-    [rep.is_foldable ? 'pass' : 'fail', rep.is_foldable ? `✓ ${rep.fold_count} folds` : '✕ Unfoldable'],
+    [eig.pitchS ? 'pass' : 'fail', 'Pitch'],
+    [eig.yawS ? 'pass' : 'fail', 'Yaw'],
+    [eig.rollS ? 'pass' : 'warn', 'Roll'],
+    [rep.is_foldable ? 'pass' : 'fail', rep.is_foldable ? `${rep.fold_count} folds` : 'Unfoldable'],
   ].map(([s, txt]) => `<span class="px-2 py-0.5 rounded-full text-xs font-mono border" style="${statusStyle(s)}">${escapeHtml(txt)}</span>`).join('');
 
   const fBox = byId('foldability-box');
   if (rep.issues.length > 0) {
     fBox.classList.remove('hidden');
     fBox.innerHTML = `
-      <div class="p-2.5 rounded-lg bg-[var(--background)] border-2 space-y-1.5" style="border-color:var(--error)">
+      <div class="p-2.5 rounded-lg bg-[var(--background)] border space-y-1.5" style="border-color:var(--error)">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold" style="color:var(--error)">✕ Not Origami-Foldable</span>
+          <span class="text-xs font-semibold" style="color:var(--error)">Not Foldable</span>
           <span class="text-xs font-mono text-[var(--muted-foreground)]">${rep.issues.length} issue${rep.issues.length > 1 ? 's' : ''}</span>
         </div>
         ${rep.issues.map((it) => `<div class="text-xs leading-snug"><strong class="text-[var(--foreground)]">${escapeHtml(it.title)}:</strong> <span class="text-[var(--muted-foreground)]">${escapeHtml(it.fix)}</span></div>`).join('')}
@@ -833,8 +820,8 @@ function applyEvaluation(result) {
 
   const coachBox = byId('coach-list');
   coachBox.innerHTML = latest.coach.map((c, i) => `
-    <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] border-l-4" style="border-left-color:${c.severity === 'pass' ? 'var(--success)' : c.severity === 'warn' ? 'var(--warning)' : 'var(--error)'}">
-      <div class="text-xs font-semibold">${escapeHtml(c.title)}</div>
+    <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+      <div class="flex items-center gap-2 text-xs font-semibold"><span class="status-dot" style="background:${c.severity === 'pass' ? 'var(--success)' : c.severity === 'warn' ? 'var(--warning)' : 'var(--error)'}"></span><span>${escapeHtml(c.title)}</span></div>
       <p class="text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${escapeHtml(c.body)}</p>
       ${c.fix ? `<button type="button" data-fix="${i}" class="c-fix mt-2 px-2.5 py-1 rounded text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">${escapeHtml(c.fix.label)}</button>` : ''}
     </div>`).join('');
@@ -900,7 +887,7 @@ function renderLoop(now) {
   const canvas = glEngine.canvas;
   const cRect = canvas.getBoundingClientRect();
 
-  // Software 2D painter keeps tall mobile Test Matrix stacks within mobile WebGL texture caps
+  // Software 2D painter keeps tall mobile Test Flight stacks within mobile WebGL texture caps
   const useMatrix2D = !gl || cRect.height > 1250;
   const useStudioGL = !!gl && cRect.width >= 10 && cRect.height >= 10;
   let sx = dpr, sy = dpr;
@@ -939,7 +926,6 @@ function renderLoop(now) {
       ? buildVolumetricAircraftBuffers(latest.ir, simTime)
       : cachedPlaneGL;
     const ov = buildWindTunnelOverlays(latest.ir, { wtSpeed, wtAlphaDeg, slicePct, showFlow, showForces, showSlice, simTime });
-    lastOverlayAnchors = ov.anchors;
     const ident = m4Identity();
     const hudOpts = {
       vp,
@@ -1210,7 +1196,12 @@ function init() {
     showSlice = e.target.checked;
     byId('slice-panel').classList.toggle('hidden', !showSlice);
   });
-  byId('chk-sculpt').addEventListener('change', (e) => { showSculpt = e.target.checked; });
+  byId('chk-sculpt').addEventListener('change', (e) => {
+    showSculpt = e.target.checked;
+    byId('sculpt-hint').textContent = showSculpt
+      ? 'Hover handles to sculpt · Drag empty space to orbit'
+      : 'Drag to orbit · Scroll to zoom';
+  });
   byId('chk-forces').addEventListener('change', (e) => { showForces = e.target.checked; });
   byId('chk-flow').addEventListener('change', (e) => { showFlow = e.target.checked; });
   byId('chk-orbit').addEventListener('change', (e) => { autoOrbit = e.target.checked; });
@@ -1291,8 +1282,8 @@ function init() {
     if (orbit.dragging) {
       orbit.lx = e.clientX;
       orbit.ly = e.clientY;
-      orbit.theta -= dx * 0.008;
-      orbit.phi = clamp(orbit.phi - dy * 0.008, 0.18, Math.PI - 0.18);
+      orbit.theta += dx * 0.008;
+      orbit.phi = clamp(orbit.phi + dy * 0.008, 0.18, Math.PI - 0.18);
       return;
     }
     hoveredHandle = findHitHandle(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
@@ -1331,7 +1322,7 @@ function init() {
     if (currentView === 'origami') renderOrigamiView();
   });
 
-  // Keyboard arrow navigation for Origami Blueprint steps (ignored when modals or form inputs are active)
+  // Keyboard arrow navigation for Origami steps (ignored when modals or form inputs are active)
   window.addEventListener('keydown', (e) => {
     if (currentView !== 'origami') return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;

@@ -212,7 +212,7 @@ export function renderSimulationGuide() {
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">C<sub>p</sub> = 1 − (V / V<sub>∞</sub>)²</code>.
             </p>
             <p>
-              <strong>3D Aircraft (Biot-Savart VLM):</strong> Every wing, tail, canard, keel, and winglet panel is divided into 48 to 96 horseshoe vortices (bound filament at 1/4-chord, normal-wash collocation at 3/4-chord). One LU factorization solves six canonical flow states (<em>α, β, p, q, r</em>). Forces follow Kutta-Joukowski
+              <strong>3D Aircraft (Biot-Savart VLM):</strong> Every wing, tail, canard, keel, and winglet panel is divided into 48 to 96 horseshoe vortices (bound filament at 1/4-chord, normal-wash collocation at 3/4-chord). One LU factorization solves six canonical flow states (<em>α = 0, α, β, p, q, r</em>). Forces follow Kutta-Joukowski
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">dF = ρ Γ (V × l)</code>,
               far-field induced drag is integrated in the <strong>Trefftz plane</strong> to compute Oswald efficiency <em>e</em> in
               <code class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">C<sub>Di</sub> = C<sub>L</sub>² / (π AR e)</code>,
@@ -315,7 +315,7 @@ export function renderSimulationGuide() {
           Stable flight depends on two balance points along the fuselage: the <strong>Center of Gravity (CG)</strong> where gravity pulls down, and the <strong>Neutral Point (NP)</strong> where extra lift acts when the nose pitches up. When the CG sits ahead of the NP (positive <strong>Static Margin</strong>), an upward bump creates extra lift behind the CG that pushes the nose right back to level, just like feathers on an arrow.
         </p>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Place the CG behind the NP, as on the real F-117 Nighthawk or forward-swept X-29, and any small disturbance pitches the nose even further until the plane flips. Real stealth aircraft rely on flight computers (<strong>Fly-By-Wire</strong>) to correct those motions dozens of times per second. Without a computer, a folded paper version tumbles or yaw-diverges, while still remaining foldable from a single sheet. Paper thickness also governs structural limits: light 60 gsm paper bends or buckles at high tunnel speeds, while stiff balsa wood cracks suddenly once root bending stress exceeds its fracture strength.
+          Place the CG behind the NP, as on the real F-117 Nighthawk or forward-swept X-29, and any small disturbance pitches the nose even further until the plane flips. Real stealth aircraft rely on flight computers (<strong>Fly-By-Wire</strong>) to correct those motions dozens of times per second. Without a computer, a folded paper version tumbles or yaw-diverges. Paper thickness also governs structural limits: light 60 gsm paper bends or buckles at high tunnel speeds, while stiff balsa wood cracks suddenly once root bending stress exceeds its fracture strength.
         </p>
 
         <figure class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
@@ -393,7 +393,7 @@ export function renderSimulationGuide() {
           <h2 class="text-sm sm:text-base font-semibold">Origami Foldability</h2>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
-          Sculpting a 3D shape does not automatically mean it can be folded from one uncut rectangle of paper. The <strong>Origami</strong> tab checks six geometric and material constraints: half-sheet width budget (keel + wing span + winglet), sheet ductility, stacked nose layer thickness, maximum foldable camber, minimum crease flap width, and trailing-edge feasibility. Whenever a design violates a constraint, <strong>Auto-Fix for Origami</strong> computes the minimal deterministic adjustments needed to produce a valid single-sheet fold whose final planform matches the 3D simulation.
+          Sculpting a 3D shape does not automatically mean it can be folded from one uncut rectangle of paper. The <strong>Origami</strong> tab checks geometric and material constraints: half-sheet width budget (keel + wing span + winglet), sheet ductility, stacked nose layer thickness, maximum foldable camber, minimum crease flap width, and trailing-edge feasibility. When a constraint fails, <strong>Auto-Fix for Origami</strong> computes the minimal deterministic adjustments needed for a foldable single-sheet design.
         </p>
       </section>
 

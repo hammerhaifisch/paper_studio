@@ -4,12 +4,12 @@
  * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261229-03';
-import { DEG } from './config.js?v=20261229-03';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261229-03';
-import { sliceAirframeAtSpan } from './physics.js?v=20261229-03';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261229-04';
+import { DEG } from './config.js?v=20261229-04';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261229-04';
+import { sliceAirframeAtSpan } from './physics.js?v=20261229-04';
 
-export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
+function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
   ctx.save();
   ctx.strokeStyle = color;
@@ -55,33 +55,30 @@ export function drawHudOverlay(hud, ir, pal, {
   ctx.clearRect(0, 0, w, h);
   if (preDraw2D) preDraw2D(ctx, w, h);
 
-  // 1. Live 3D force vector labels
+  // 1. Live 3D force vector labels (borderless, translucent)
   if (showForces && anchors) {
     const drawTag = (pt3, text, color, yOff) => {
       const p = projectWorld(pt3, vp, w, h);
       if (!p) return;
+      ctx.save();
       ctx.font = '600 12px monospace';
-      const tw = ctx.measureText(text).width + 10;
-      ctx.fillStyle = pal.card;
-      ctx.globalAlpha = 0.92;
-      ctx.fillRect(p.x - tw * 0.5, p.y + yOff, tw, 18);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(p.x - tw * 0.5, p.y + yOff, tw, 18);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.globalAlpha = 0.5;
       ctx.fillStyle = color;
-      ctx.fillText(text, p.x - tw * 0.5 + 5, p.y + yOff + 13);
+      ctx.fillText(text, p.x, p.y + yOff);
+      ctx.restore();
     };
-    drawTag(anchors.liftTip, `L ${ir.tunnel.liftN.toFixed(3)}N`, pal.pass, -24);
-    drawTag(anchors.dragTip, `D ${ir.tunnel.dragN.toFixed(3)}N`, pal.warn, -30);
-    drawTag(anchors.wtTip,   `W ${ir.tunnel.weightN.toFixed(3)}N`, pal.fail, 8);
+    drawTag(anchors.liftTip, `L ${ir.tunnel.liftN.toFixed(3)}N`, pal.pass, -14);
+    drawTag(anchors.dragTip, `D ${ir.tunnel.dragN.toFixed(3)}N`, pal.warn, -16);
+    drawTag(anchors.wtTip,   `W ${ir.tunnel.weightN.toFixed(3)}N`, pal.fail, 14);
   }
 
   // 2. Top-right structural failure alert badge
   if (ir.tunnel.failureMode === 'cracked' || ir.tunnel.failureMode === 'buckled') {
     const msg = ir.tunnel.failureMode === 'cracked'
-      ? `⚡ CRACKED (${ir.tunnel.stressMPa.toFixed(1)}/${ir.tunnel.limitMPa} MPa)`
-      : `⚠ BUCKLED (${Math.abs(ir.tunnel.tipFlexMm).toFixed(0)} mm flex)`;
+      ? `CRACKED (${ir.tunnel.stressMPa.toFixed(1)}/${ir.tunnel.limitMPa} MPa)`
+      : `BUCKLED (${Math.abs(ir.tunnel.tipFlexMm).toFixed(0)} mm flex)`;
     ctx.font = '600 12px monospace';
     const tw = Math.min(w - 24, ctx.measureText(msg).width + 20);
     const bx = w - tw - 12;
@@ -89,7 +86,7 @@ export function drawHudOverlay(hud, ir, pal, {
     ctx.fillStyle = pal.card;
     ctx.fillRect(bx, by, tw, 26);
     ctx.strokeStyle = pal.fail;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(bx, by, tw, 26);
     ctx.fillStyle = pal.fail;
     ctx.fillText(msg, bx + 10, by + 17);
@@ -608,6 +605,8 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
 
   // Surface pressure arrows from exact Hess-Smith Cp = 1 - (Vt/V∞)^2 along upper panels + L' / D' vectors
   if (showForces) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
     const upperPanels = flow.panels.map((p, idx) => ({ p, cp: flow.cp[idx] })).filter((x) => x.p.isUpper);
     const sampleFracs = [0.22, 0.44, 0.66, 0.86];
     for (const frac of sampleFracs) {
@@ -633,14 +632,10 @@ export function drawAirfoilSlicePanel(cvs, metaEl, spec, ir, pal, {
     drawArrow2D(ctx, qtr[0], qtr[1], qtr[0], qtr[1] - lLen, pal.pass, 2.4, 6.5);
     drawArrow2D(ctx, qtr[0], qtr[1], qtr[0] + dLen, qtr[1], pal.warn, 2.0, 6);
     ctx.font = '600 12px monospace';
-    ctx.fillStyle = pal.card;
-    ctx.globalAlpha = 0.88;
-    ctx.fillRect(qtr[0] + 6, qtr[1] - lLen - 3, 20, 15);
-    ctx.fillRect(qtr[0] + dLen + 4, qtr[1] - 7, 20, 15);
-    ctx.globalAlpha = 1;
     ctx.fillStyle = pal.pass;
     ctx.fillText("L'", qtr[0] + 8, qtr[1] - lLen + 9);
     ctx.fillStyle = pal.warn;
     ctx.fillText("D'", qtr[0] + dLen + 6, qtr[1] + 5);
+    ctx.restore();
   }
 }

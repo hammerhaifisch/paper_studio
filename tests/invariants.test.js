@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { DEFAULT_SHEET_ID, DEG, getMaterial, getPreset, getSheet, PRESETS, SHEETS } from '../src/config.js';
 import { applyCoachFix, evaluateAll } from '../src/physics.js';
@@ -624,4 +626,65 @@ test('educational How Paper Studio Works guide renders heading, airfoil definiti
   assert.ok(html.includes('Further Reading'), 'Guide should include further reading citations');
   assert.ok(html.includes('method="dialog"'), 'Guide close control should use native form method="dialog"');
   assert.equal(html.includes('—'), false, 'Guide prose should not contain em-dashes');
+});
+
+test('repository copy, origami instructions, defaults, and force opacity stay clean', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const readme = fs.readFileSync('README.md', 'utf8');
+  const srcFiles = fs.readdirSync('src').filter((f) => f.endsWith('.js')).map((f) => path.join('src', f));
+  const codeTexts = [
+    ['index.html', html],
+    ...srcFiles.map((fp) => [fp, fs.readFileSync(fp, 'utf8')]),
+  ];
+
+  // Zero em-dashes across index.html, README.md, and all src/*.js
+  assert.equal(readme.includes('—'), false, 'README.md must not contain em-dashes');
+  for (const [fp, content] of codeTexts) {
+    assert.equal(content.includes('—'), false, `${fp} must not contain em-dashes`);
+  }
+
+  // Zero UI anti-patterns or stale leftovers across index.html and src/*.js
+  const banned = ['border-l-4', '1-Click Fix', 'Origami blueprint remains foldable', '0 Cuts / Glue'];
+  for (const [fp, content] of codeTexts) {
+    for (const token of banned) {
+      assert.equal(content.includes(token), false, `${fp} must not contain "${token}"`);
+    }
+  }
+
+  // Zero unnecessary tool-absence phrases in origami instructions (Letter & A4)
+  const toolPhraseRe = /\b(tape|glue|no cuts|no extra cuts|zero cuts)\b/i;
+  for (const sheetId of Object.keys(SHEETS)) {
+    const sheet = getSheet(sheetId);
+    for (const preset of PRESETS) {
+      if (preset.mode !== 'origami') continue;
+      const spec = { ...specFromPreset(preset), paper: { sheet: sheetId, material: preset.mat } };
+      const sim = simulateOrigamiBlueprint(spec, sheet);
+      for (const st of sim.steps) {
+        assert.equal(
+          toolPhraseRe.test(st.instruction),
+          false,
+          `${preset.id} (${sheetId}) step ${st.step} contains tool-absence phrasing: ${st.instruction}`,
+        );
+      }
+    }
+  }
+
+  // Sculpt and Forces default unchecked on load
+  const sculptTag = html.match(/<input[^>]*id="chk-sculpt"[^>]*>/);
+  const forcesTag = html.match(/<input[^>]*id="chk-forces"[^>]*>/);
+  assert.ok(sculptTag && !/\bchecked\b/.test(sculptTag[0]), '#chk-sculpt must default to unchecked');
+  assert.ok(forcesTag && !/\bchecked\b/.test(forcesTag[0]), '#chk-forces must default to unchecked');
+
+  // 3D force arrow RGBA colors stay at <= 0.5 alpha
+  const renderer = fs.readFileSync('src/renderer3d.js', 'utf8');
+  for (const name of ['liftUpCol', 'liftDownCol', 'dragCol', 'wtCol']) {
+    const m = renderer.match(new RegExp(`const ${name} = \\[[^\\]]+,\\s*([0-9.]+)\\]`));
+    assert.ok(m, `Expected ${name} color definition in src/renderer3d.js`);
+    assert.ok(Number(m[1]) <= 0.5, `${name} alpha ${m[1]} should be <= 0.5`);
+  }
+
+  // Cache-busting version must be uniform (zero stale 20261229-03)
+  for (const [fp, content] of codeTexts) {
+    assert.equal(content.includes('?v=20261229-03'), false, `${fp} has stale cache-bust query`);
+  }
 });

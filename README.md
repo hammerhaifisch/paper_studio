@@ -1,41 +1,41 @@
 # Paper Studio
 
-**Paper Studio** is a browser-based 3D paper aircraft aerodynamics simulator, interactive wing sculptor, 6-chamber flight test bench, and origami folding guide.
+Browser-based 3D paper aircraft aerodynamics simulator, wing sculptor, 6-chamber flight test suite, and origami folding guide.
 
-Live site: **[https://hammerhaifisch.com/](https://hammerhaifisch.com/)**
+Live site: [https://hammerhaifisch.com/](https://hammerhaifisch.com/)
 
 ## Features
 
-- **3D Wind Tunnel & Direct Sculpting:** Multi-layer folded paper solid geometry rendered with Lift ΔCp surface loading, red structural stress contour isolines (Marching Squares), elastic bending/buckling vs. brittle cracking, speed-mapped 3D streamlines and wingtip vortices, Lift/Drag/Weight force vectors, and hover-solidified 3D sculpt handles.
-- **Two-Stage Real-Time + Background Physics Engine:** Keeps slider and 3D sculpt dragging at 60 fps with an instant analytical preview, then automatically refines ~55 ms after release in an ES module Web Worker running a **3D Biot–Savart Vortex Lattice Method (VLM)** with exact **Trefftz-plane induced drag**, a **2D Thwaites/Head/Squire–Young Integral Boundary Layer** solver (low-Re laminar separation bubble detection), and a **4th-order Runge–Kutta (RK4) 6-DOF** flight integrator with **Wieselsberger ground effect**.
-- **Airfoil View:** Dedicated full-width cross-section panel beneath the 3D Wind Tunnel running an exact 2D Hess–Smith source-vortex panel solver ($\vec{V}\cdot\hat{n}=0$ + Kutta trailing-edge condition) with curvature-adaptive RK4 streamlines, Bernoulli velocity pacing/coloring, panel-$C_p$ surface suction arrows, and section Lift (`L'`) and Drag (`D'`) vectors.
-- **6 Interactive 3D Test Chambers & View-Aware Error Bounds:** Calm Glide, Headwind, Tailwind, Crosswind & Gust, Launch & Turn, and 16× Monte Carlo Build Tolerance: each independently orbitable and zoomable in 3D, with a clean context-aware error-bounds indicator that adapts to the active view, aircraft, angle of attack, Reynolds regime, and structural state alongside deterministic Flight Coach fixes.
-- **Dedicated 3-Column Origami Blueprint:** Folding Steps, Master Crease Map, and Before → After Yoshizawa-Randlett illustrations driven by an exact polygon-layer geometric folding simulator (`origami_sim.js`), defaulting to US Letter (with A4 selectable). Includes a synchronized `FRONT PROFILE` vertical cross-section inset, developable 3D dorsal shaping steps (B-2 canopy tent, F-117 stealth pyramid, Space Shuttle pure-origami payload-bay box-pleat), honest `Pure Origami` vs. `Scissors` tool disclosure (zero glue or tape across all 13 foldable presets), a 6-law foldability checker, and a deterministic `Auto-Fix for Origami` solver.
-- **14 Aircraft Presets:** Nakamura Lock, Classic Dart, Suzanne Distance Glider, Sky King Floater (60 gsm), Canard Dart, Concorde Ogival Delta, **SR-71 Blackbird** (blended chines, twin J58 nacelles, inward-canted rudders), **Eurofighter Typhoon** (53° cropped delta + forward canards), F-22 Raptor, **F-117 Nighthawk** (faceted pyramid, W-chevron tail, unaugmented FBW pitch-unstable, foldable), **B-2 Spirit** (parallel ±33° double-W sawtooth flying wing, unaugmented FBW yaw-unstable, foldable), **Grumman X-29** (-30° forward-swept FBW unstable, foldable), **Space Shuttle Orbiter** (81°/45° double-delta spaceplane), and Balsa T-Tail Sailplane (brittle cracking sailplane demo).
-- **Zero External Dependencies:** Pure native ES modules, ES module Web Worker, static compiled Tailwind CSS, strict Content Security Policy, automatic WebGL2 → WebGL1 → Canvas2D 3D rendering, and Light/Dark themes.
+- Wind Tunnel: Multi-layer folded paper geometry with Lift ΔCp shading, red structural stress contour isolines, elastic bending/buckling vs. brittle cracking, speed-mapped 3D streamlines, and wingtip vortices. Sculpt handles and Force vectors default to off and toggle on from the top bar.
+- Two-stage physics engine: An instant analytical model runs during slider or handle dragging at 60 fps. Roughly 55 ms after release, an ES module Web Worker runs a 3D Biot-Savart Vortex Lattice Method (VLM) with Trefftz-plane induced drag, a 2D Thwaites/Head/Squire-Young integral boundary layer solver (with low-Re laminar separation bubble detection), and a 4th-order Runge-Kutta (RK4) 6-DOF flight integrator with Wieselsberger ground effect.
+- Airfoil view: Cross-section panel below the Wind Tunnel running a 2D Hess-Smith source-vortex panel solver (Kutta trailing-edge condition) with curvature-adaptive RK4 streamlines, Bernoulli speed coloring, and optional Cp suction arrows and section Lift (`L'`) / Drag (`D'`) vectors.
+- Test Flight: Six independently orbitable 3D chambers (Calm Glide, Headwind, Tailwind, Crosswind & Gust, Launch & Turn, and 16-sample Build Tolerance), paired with a view-aware error-bounds indicator and Flight Coach suggestions.
+- Origami: Three-column layout (Folding Steps, Master Crease Map, and Before/After illustrations) backed by a polygon-layer geometric folding simulator (`origami_sim.js`). Defaults to US Letter (A4 selectable), includes a synchronized `FRONT PROFILE` cross-section inset and developable 3D dorsal folds, flags `Scissors` where cuts are required, checks six foldability constraints, and provides an `Auto-Fix for Origami` solver.
+- 14 aircraft presets: Nakamura Lock, Classic Dart, Suzanne Distance Glider, Sky King Floater (60 gsm), Canard Dart, Concorde Ogival Delta, SR-71 Blackbird, Eurofighter Typhoon, F-22 Raptor, F-117 Nighthawk (FBW pitch-unstable), B-2 Spirit (FBW yaw-unstable, default), Grumman X-29 (FBW forward-swept), Space Shuttle Orbiter, and Balsa T-Tail Sailplane (multi-part brittle sailplane).
+- Zero external dependencies: Native ES modules, ES module Web Worker, precompiled static Tailwind CSS, strict Content Security Policy, WebGL2 -> WebGL1 -> Canvas2D rendering, and Light/Dark themes.
 
 ## Repository Structure
 
 ```text
 .
-├── index.html          # Semantic layout, strict CSP (incl. worker-src 'self'), CSS theme tokens
-├── styles.css          # Minified static Tailwind CSS (compiled locally)
-├── CNAME               # Custom domain (hammerhaifisch.com)
+├── index.html           # Layout, strict CSP (worker-src 'self'), theme tokens
+├── styles.css           # Minified static Tailwind CSS
+├── CNAME                # Custom domain (hammerhaifisch.com)
 └── src/
-    ├── config.js       # Single source of truth: constants, materials, sheets, bounds, sliders, presets
-    ├── math.js         # 3D vector, quaternion, 4x4 matrix, and quad geometry helpers
-    ├── origami_sim.js  # Exact 2D/3D polygon-layer origami simulator, verifier, and SVG renderer
-    ├── origami.js      # Foldability laws, deterministic auto-fix solver, and blueprint adapter
-    ├── panel2d.js      # 2D Hess-Smith source-vortex panel solver (Kutta condition) + adaptive RK4 streamlines
-    ├── vlm3d.js        # 3D horseshoe-vortex lattice method (Biot-Savart LU) + Trefftz-plane induced drag
-    ├── viscous2d.js    # 2D Thwaites/Head integral boundary layer, low-Re LSB burst, and Squire-Young drag
-    ├── physics.js      # Shared aerodynamics model, airframe compiler, RK4 6-DOF + ground effect, view-aware bounds
-    ├── tier1.js        # Pure Tier-1 physics orchestrator (3D VLM + 2D Viscous BL + RK4 6-DOF)
-    ├── solver.worker.js# Background ES module Web Worker for non-blocking Tier-1 refinement
-    ├── renderer3d.js   # WebGL2/WebGL1 + Canvas2D software painter, Lift/Stress isolines, airflow & force meshes
-    ├── slice2d.js      # 3D HUD overlay (force tags, sculpt handles) and dedicated Airfoil canvas
-    ├── guide.js        # Educational "How Paper Studio Works" modal guide with inline SVG diagrams
-    └── main.js         # UI wiring, debounced worker lifecycle, state management, orbit controllers, render loop
+    ├── config.js        # Constants, materials, sheets, bounds, sliders, presets
+    ├── math.js          # 3D vector, quaternion, 4x4 matrix, and quad geometry helpers
+    ├── origami_sim.js   # Polygon-layer origami simulator, verifier, and SVG renderer
+    ├── origami.js       # Foldability laws, auto-fix solver, and diagram adapter
+    ├── panel2d.js       # 2D Hess-Smith panel solver + adaptive RK4 streamlines
+    ├── vlm3d.js         # 3D horseshoe-vortex lattice method + Trefftz-plane drag
+    ├── viscous2d.js     # 2D Thwaites/Head boundary layer and Squire-Young drag
+    ├── physics.js       # Aerodynamics model, airframe compiler, RK4 6-DOF, bounds
+    ├── tier1.js         # Tier-1 solver orchestrator (VLM + viscous BL + 6-DOF)
+    ├── solver.worker.js # Background ES module Web Worker for Tier-1 refinement
+    ├── renderer3d.js    # WebGL2/WebGL1 + Canvas2D painter, isolines, airflow meshes
+    ├── slice2d.js       # 3D HUD overlay (force tags, sculpt handles) and Airfoil canvas
+    ├── guide.js         # Educational "How Paper Studio Works" modal guide
+    └── main.js          # UI wiring, worker lifecycle, state, orbit controllers, loop
 ```
 
 ## Local Development
@@ -62,5 +62,5 @@ where `input.css` contains:
 
 ## Future Roadmap (TODO)
 
-- Evolutionary multi-chamber auto-design optimizer (`Auto-Design` / `Refine`).
-- Printable 1:1 vector PDF crease-sheet & folding-guide export.
+- Evolutionary multi-chamber optimizer (`Auto-Design` / `Refine`).
+- Printable 1:1 vector PDF crease-sheet and folding-guide export.
