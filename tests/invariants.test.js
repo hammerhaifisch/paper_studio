@@ -142,6 +142,48 @@ test('all 13 origami presets pass exact polygon-layer isometry, area conservatio
           if (m) {
             assert.ok(Number(m[1]) >= 40, `${preset.id} step ${st.step} ${ph} SPINE label clipped at x=${m[1]}`);
           }
+          const markers = svg.match(/<marker\b[^>]*>/g) || [];
+          for (const mk of markers) {
+            assert.ok(mk.includes('markerUnits="userSpaceOnUse"'), `${preset.id} step ${st.step} ${ph} marker missing userSpaceOnUse: ${mk}`);
+          }
+          const topArrows = [...svg.matchAll(/<path d="M (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?) Q (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)"[^>]*marker-end="url\(#a[^"]+\)"/g)];
+          for (const am of topArrows) {
+            const chord = Math.hypot(Number(am[5]) - Number(am[1]), Number(am[6]) - Number(am[2]));
+            assert.ok(chord >= 22, `${preset.id} (${sheet.id}) step ${st.step} ${ph} arrow chord too short: ${chord.toFixed(1)} px`);
+          }
+          const fpSplit = svg.split('FRONT PROFILE</text>');
+          if (fpSplit.length === 2) {
+            const fpBody = fpSplit[1];
+            for (const lm of fpBody.matchAll(/<line\b[^>]*y1="(-?\d+(?:\.\d+)?)"[^>]*y2="(-?\d+(?:\.\d+)?)"/g)) {
+              assert.ok(Number(lm[1]) >= 222 && Number(lm[2]) >= 222, `${preset.id} (${sheet.id}) step ${st.step} ${ph} FRONT PROFILE line overlaps caption: y=${lm[1]},${lm[2]}`);
+            }
+            for (const pm of fpBody.matchAll(/<(?:polyline|polygon)\b[^>]*points="([^"]+)"/g)) {
+              for (const pair of pm[1].trim().split(/\s+/)) {
+                const [, yStr] = pair.split(',');
+                assert.ok(Number(yStr) >= 222, `${preset.id} (${sheet.id}) step ${st.step} ${ph} FRONT PROFILE poly overlaps caption: y=${yStr}`);
+              }
+            }
+            for (const dm of fpBody.matchAll(/<path d="M (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?) Q (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)"/g)) {
+              assert.ok(Number(dm[2]) >= 222 && Number(dm[4]) >= 222 && Number(dm[6]) >= 222, `${preset.id} (${sheet.id}) step ${st.step} ${ph} FRONT PROFILE path overlaps caption: y=${dm[2]},${dm[4]},${dm[6]}`);
+            }
+          }
+        }
+        if (preset.id === 'b2_spirit' && st.kind === 'dorsal_ridge') {
+          const gMatch = after.match(/<g filter="[^"]+">([\s\S]*?)<\/g>/);
+          assert.ok(gMatch, `b2_spirit (${sheet.id}) dorsal_ridge AFTER missing <g filter=...> group`);
+          const gBody = gMatch[1];
+          for (const lm of gBody.matchAll(/<line\b[^>]*x1="(-?\d+(?:\.\d+)?)"[^>]*x2="(-?\d+(?:\.\d+)?)"/g)) {
+            const lx1 = Number(lm[1]);
+            const lx2 = Number(lm[2]);
+            const isInteriorVert = Math.abs(lx1 - lx2) < 0.5 && lx1 > 28 && lx1 < 212 && Math.abs(lx1 - 120) > 2;
+            assert.equal(isInteriorVert, false, `b2_spirit (${sheet.id}) dorsal_ridge AFTER has interior vertical seam at x=${lx1}`);
+          }
+          const lastWingFillIdx = gBody.lastIndexOf('stroke="none"/>');
+          assert.ok(lastWingFillIdx >= 0, `b2_spirit (${sheet.id}) dorsal_ridge AFTER missing wing fill polygon`);
+          const ridgeIdx = gBody.indexOf('fill-opacity="0.16"', lastWingFillIdx);
+          const topSkinTail = gBody.slice(lastWingFillIdx, ridgeIdx >= 0 ? ridgeIdx : undefined);
+          const lineCount = (topSkinTail.match(/<line\b/g) || []).length;
+          assert.ok(lineCount <= 22, `b2_spirit (${sheet.id}) dorsal_ridge AFTER top-skin tail has too many lines (${lineCount} > 22)`);
         }
         // Inside-reverse dorsal fin must sit strictly above non-fin layers so it stays visible
         if (st.kind === 'reverse_fin') {

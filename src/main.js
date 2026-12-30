@@ -3,7 +3,7 @@
  * 3-column Origami Blueprint view, and animation loop.
  */
 
-import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-02';
+import { add3, clamp, m4FromFrdPose, m4Identity, m4LookAt, m4Mul, m4Perspective, projectWorld, sc3 } from './math.js?v=20261229-03';
 import {
   CHAMBER_IDS,
   DEFAULT_CHAMBER_ORBIT,
@@ -18,9 +18,9 @@ import {
   PRESETS,
   SANDBOX_SLIDERS,
   SHEETS,
-} from './config.js?v=20261229-02';
-import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-02';
-import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-02';
+} from './config.js?v=20261229-03';
+import { applyCoachFix, evaluateAll, sampleWingSectionAtSpan } from './physics.js?v=20261229-03';
+import { autoFixOrigami, renderExactSimulatedPlanform, renderOrigamiStepDiagram } from './origami.js?v=20261229-03';
 import {
   buildCorridorFloor,
   buildVolumetricAircraftBuffers,
@@ -29,9 +29,9 @@ import {
   pushLine,
   pushQuad,
   StudioWebGL,
-} from './renderer3d.js?v=20261229-02';
-import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-02';
-import { renderSimulationGuide } from './guide.js?v=20261229-02';
+} from './renderer3d.js?v=20261229-03';
+import { drawAirfoilSlicePanel, drawHudOverlay } from './slice2d.js?v=20261229-03';
+import { renderSimulationGuide } from './guide.js?v=20261229-03';
 
 const TOOL_ICON_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -547,13 +547,47 @@ function renderOrigamiView() {
     ? `Final: ${Math.round(rep.final_dims_mm.spanMm)} × ${Math.round(rep.final_dims_mm.lengthMm)} mm${hasScissors ? ` · ${rep.discarded_area_pct.toFixed(0)}% trimmed` : ''}`
     : '';
 
+  const stepCueHtml = (() => {
+    if (curStep.kind === 'dorsal_ridge') {
+      return `<span><strong style="color:${pal.fail}">-·-</strong> Lift ridge UP</span><span><strong style="color:${pal.primary}">---</strong> Crease shoulders DOWN</span>`;
+    }
+    if (curStep.fold === 'cut') {
+      return `<span><strong style="color:${pal.fail}">✂ --</strong> Cut along red dashed line</span>`;
+    }
+    if (curStep.fold === 'fold_unfold') {
+      return `<span><strong style="color:${pal.primary}">---</strong> Fold, crease firmly, and unfold flat</span>`;
+    }
+    if (curStep.fold === 'valley') {
+      return `<span><strong style="color:${pal.primary}">---</strong> Fold toward you (valley fold)</span>`;
+    }
+    if (curStep.fold === 'mountain') {
+      return `<span><strong style="color:${pal.fail}">-·-</strong> Fold away from you (mountain fold)</span>`;
+    }
+    if (curStep.fold === 'flip') {
+      return `<span><strong style="color:${pal.muted}">↻</strong> Flip entire sheet over left-to-right</span>`;
+    }
+    if (curStep.fold === 'reverse') {
+      return `<span><strong style="color:${pal.warn}">···</strong> Open fold and push corner inside</span>`;
+    }
+    if (curStep.fold === 'pleat') {
+      return `<span><strong style="color:${pal.flowAccent}">---</strong> Z-fold step UP, then back flat</span>`;
+    }
+    if (curStep.fold === 'open') {
+      return `<span><strong style="color:${pal.pass}">↗</strong> Open wings to match Front Profile</span>`;
+    }
+    if (curStep.fold === 'trim') {
+      return `<span><strong style="color:${pal.pass}">—</strong> Upward curl · <strong style="color:${pal.fail}">—</strong> Downward curl</span>`;
+    }
+    return '';
+  })();
+
   const prevListScroll = box.querySelector('#fs-list')?.scrollTop ?? 0;
 
   box.innerHTML = `
     <div class="space-y-3 flex flex-col lg:h-[calc(100vh-84px)] min-h-0">
       ${issuesHtml}
       <div class="grid grid-cols-1 lg:grid-cols-[290px_260px_minmax(0,1fr)] xl:grid-cols-[320px_285px_minmax(0,1fr)] gap-3 flex-1 min-h-0 items-stretch">
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-2.5 min-h-0 lg:h-full">
+        <div class="origami-col-steps bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-2.5 min-h-0 lg:h-full">
           <div class="flex items-center justify-between gap-2 shrink-0">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Folding Steps</h3>
             <span class="flex items-center gap-1.5 shrink-0">${toolsBadge}<span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold border" style="${statusStyle(rep.is_foldable ? 'pass' : 'fail')}">${rep.is_foldable ? '✓ Foldable' : '✕ Unfoldable'}</span></span>
@@ -562,7 +596,7 @@ function renderOrigamiView() {
           <div id="fs-list" class="space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">${stepsHtml}</div>
         </div>
 
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-3 min-h-0 lg:h-full">
+        <div class="origami-col-map bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-3 min-h-0 lg:h-full">
           <div class="flex items-center justify-between gap-2 shrink-0">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Master Crease Map</h3>
             <span class="text-xs font-mono text-[var(--muted-foreground)] text-right">${escapeHtml(rep.sheet_label)}</span>
@@ -587,7 +621,7 @@ function renderOrigamiView() {
           </div>
         </div>
 
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col gap-3.5 min-h-0 lg:h-full">
+        <div class="origami-col-viewer bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col gap-3 min-h-0 lg:h-full">
           <div class="flex flex-wrap items-start justify-between gap-2 shrink-0">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
@@ -595,7 +629,8 @@ function renderOrigamiView() {
                 <h2 class="text-sm font-semibold">${escapeHtml(curStep.title)}</h2>
                 <span class="text-xs font-mono font-semibold" style="color:${curStyle.c}">${escapeHtml(curStyle.l)}</span>
               </div>
-              <p class="text-xs text-[var(--muted-foreground)] mt-1">${escapeHtml(curStep.instruction)} <span class="font-mono">(Landmark: ${escapeHtml(curStep.landmark)})</span></p>
+              <p class="text-xs text-[var(--foreground)] mt-1 leading-relaxed">${escapeHtml(curStep.instruction)} <span class="font-mono text-[var(--muted-foreground)]">(${escapeHtml(curStep.landmark)})</span></p>
+              ${stepCueHtml ? `<div class="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] font-mono text-[var(--muted-foreground)]">${stepCueHtml}</div>` : ''}
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button type="button" id="fs-prev" ${activeFoldStep <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-medium disabled:opacity-40 cursor-pointer">← Prev</button>
@@ -604,12 +639,12 @@ function renderOrigamiView() {
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-stretch gap-3 flex-1 min-h-0">
-            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center justify-center gap-2 h-full">
+            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 flex flex-col items-center justify-center gap-1.5 h-full">
               <span class="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Before</span>
               ${beforeSvg}
             </div>
-            <div class="grid place-items-center font-mono text-xl text-[var(--muted-foreground)] select-none" aria-hidden="true">→</div>
-            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3.5 flex flex-col items-center justify-center gap-2 h-full">
+            <div class="grid place-items-center font-mono text-xl text-[var(--muted-foreground)] select-none" aria-hidden="true"><span class="origami-flow-down">↓</span><span class="origami-flow-right">→</span></div>
+            <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 flex flex-col items-center justify-center gap-1.5 h-full">
               <span class="text-xs font-mono font-semibold uppercase tracking-wider" style="color:${pal.pass}">${isFinalStep ? 'After (Final Match)' : 'After'}</span>
               ${afterSvg}
             </div>
@@ -653,7 +688,7 @@ let workerDebounceId = 0;
 
 function ensureSolverWorker() {
   if (solverWorker || typeof Worker === 'undefined') return solverWorker;
-  solverWorker = new Worker('./src/solver.worker.js?v=20261229-02', { type: 'module' });
+  solverWorker = new Worker('./src/solver.worker.js?v=20261229-03', { type: 'module' });
   solverWorker.onmessage = ({ data }) => {
     if (!data || data.jobId !== latestWorkerJobId) return;
     if (!data.ok) {

@@ -4,10 +4,10 @@
  * 2. The dedicated full-width Airfoil panel beneath the 3D Wind Tunnel.
  */
 
-import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261229-02';
-import { DEG } from './config.js?v=20261229-02';
-import { solveAirfoilFlowField } from './panel2d.js?v=20261229-02';
-import { sliceAirframeAtSpan } from './physics.js?v=20261229-02';
+import { add3, clamp, projectWorld, sc3 } from './math.js?v=20261229-03';
+import { DEG } from './config.js?v=20261229-03';
+import { solveAirfoilFlowField } from './panel2d.js?v=20261229-03';
+import { sliceAirframeAtSpan } from './physics.js?v=20261229-03';
 
 export function drawArrow2D(ctx, x0, y0, x1, y1, color, width = 2, head = 7) {
   const ang = Math.atan2(y1 - y0, x1 - x0);
