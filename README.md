@@ -2,7 +2,7 @@
 
 Browser-based 3D paper aircraft aerodynamics simulator, wing sculptor, 6-chamber flight test suite, and origami folding guide.
 
-Live site: [https://hammerhaifisch.com/](https://hammerhaifisch.com/)
+Live site: [https://hammerhaifisch.com/paper-studio/](https://hammerhaifisch.com/paper-studio/)
 
 ## Features
 
@@ -20,7 +20,6 @@ Live site: [https://hammerhaifisch.com/](https://hammerhaifisch.com/)
 .
 ├── index.html           # Layout, strict CSP (worker-src 'self'), theme tokens
 ├── styles.css           # Minified static Tailwind CSS
-├── CNAME                # Custom domain (hammerhaifisch.com)
 └── src/
     ├── config.js        # Constants, materials, sheets, bounds, sliders, presets
     ├── math.js          # 3D vector, quaternion, 4x4 matrix, and quad geometry helpers
